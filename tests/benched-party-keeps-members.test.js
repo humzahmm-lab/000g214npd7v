@@ -28,7 +28,7 @@ ${sheet('Cleo', 'Singer · Electric', 'Benched (PC Box 01)')}
 ${sheet('Dora', 'Diver · Water', 'Benched (PC Box 01, Slot 03)')}
 [/BENCHED PARTY]`;
 
-describe('[BENCHED PARTY] rewrites never drop stored women', () => {
+describe('[BENCHED PARTY] rewrites never drop stored members', () => {
     it('keeps members the tracker left out of a rewritten list', () => {
         const ai = `[BENCHED PARTY]
 - Ada (Server · Normal): Benched (PC Box 01)
@@ -51,7 +51,7 @@ describe('[BENCHED PARTY] rewrites never drop stored women', () => {
         expect(benched).not.toMatch(/\[BENCH\]/);
     });
 
-    it('still lets a woman leave the box when she is written back into [PARTY]', () => {
+    it('still lets a member leave the bench when written back into [PARTY]', () => {
         const ai = `[PARTY]
 ${sheet('Edda', 'Captain · Normal', 'OK')}
 ${sheet('Dora', 'Diver · Water', 'OK')}
@@ -80,8 +80,8 @@ ${sheet('Flora', 'Desperate Baker · Normal', 'Benched (caught on Route 2, sent 
     });
 });
 
-describe('[REMOVE] for women who are gone for good', () => {
-    it('removes a sold woman and keeps the rest', () => {
+describe('[REMOVE] for members who are gone for good', () => {
+    it('removes a departed member and keeps the rest', () => {
         const ai = `[BENCHED PARTY]
 [REMOVE] Bea — sold to the the farm
 [/BENCHED PARTY]`;
@@ -92,7 +92,7 @@ describe('[REMOVE] for women who are gone for good', () => {
         expect(benched).not.toContain('[REMOVE]');
     });
 
-    it('drops the block when the last stored woman is removed', () => {
+    it('drops the block when the last stored member is removed', () => {
         const prior = `[BENCHED PARTY]\n${sheet('Ada', 'Server · Normal', 'Benched (PC Box 01)')}\n[/BENCHED PARTY]`;
         const merged = mergeMemo(prior, '[BENCHED PARTY]\n[REMOVE] Ada — released\n[/BENCHED PARTY]');
         expect(merged).not.toContain('BENCHED PARTY');
@@ -101,7 +101,7 @@ describe('[REMOVE] for women who are gone for good', () => {
 });
 
 describe('one-line bench entries without HP', () => {
-    it('keeps each woman as her own full sheet instead of gluing the line onto the entry above', () => {
+    it('keeps each member as their own full sheet instead of gluing the line onto the entry above', () => {
         const ai = `[BENCHED PARTY]
 ${sheet('Ada', 'Server · Normal', 'Benched (PC Box 01)')}
 ${sheet('Bea', 'Baker · Normal', 'Benched (at the South Lane Day Care)')}
@@ -123,7 +123,7 @@ describe('swaps between party and bench carry the whole sheet', () => {
         `Status: ${status}`, `Looks: ((FOLD)) ${looks}`].join('\n');
     const prior = `[PARTY]\n${full('Ada', 'Server · Normal', '500/512', 7, 'ponytail')}\n${full('Bea', 'Baker · Normal', '400/512', 7, 'bob cut')}\n[/PARTY]\n\n[BENCHED PARTY]\n${full('Cleo', 'Singer · Electric', '8000/9261', 20, 'long silver braid', 'Benched (box)')}\n[/BENCHED PARTY]`;
 
-    it('a woman swapped out of the party lands on the bench even if the tracker forgot her', () => {
+    it('a member swapped out of the party lands on the bench even if the tracker forgot them', () => {
         const ai = `[PARTY]\n${full('Cleo', 'Singer · Electric', '8000/9261', 20, 'long silver braid')}\n${full('Ada', 'Server · Normal', '500/512', 7, 'ponytail')}\n[/PARTY]\n\n[BENCHED PARTY]\n- Cleo (Singer · Electric): Unbenched\n[/BENCHED PARTY]`;
         const out = mergeMemo(prior, ai);
         const bench = out.match(/\[BENCHED PARTY\]([\s\S]*?)\[\/BENCHED PARTY\]/)[1];
@@ -132,12 +132,12 @@ describe('swaps between party and bench carry the whole sheet', () => {
         expect(bench).toMatch(/Status: Benched/);
     });
 
-    it('[REMOVE] still lets a woman leave for good', () => {
+    it('[REMOVE] still lets a member leave for good', () => {
         const ai = `[PARTY]\n${full('Ada', 'Server · Normal', '500/512', 7, 'ponytail')}\n[/PARTY]\n\n[BENCHED PARTY]\n[REMOVE] Bea — sold\n[/BENCHED PARTY]`;
         expect(mergeMemo(prior, ai)).not.toContain('- Bea (');
     });
 
-    it('a woman taken out of the box keeps her stored Looks and EXP', () => {
+    it('a member taken off the bench keeps their stored Looks and EXP', () => {
         const ai = `[PARTY]\n${full('Cleo', 'Singer · Electric', '2744/3375', 14, 'short red hair')}\n${full('Ada', 'Server · Normal', '500/512', 7, 'ponytail')}\n${full('Bea', 'Baker · Normal', '400/512', 7, 'bob cut')}\n[/PARTY]`;
         const party = mergeMemo(prior, ai).match(/\[PARTY\]([\s\S]*?)\[\/PARTY\]/)[1];
         expect(party).toContain('((XPBAR)) 8000/9261 Level 20');

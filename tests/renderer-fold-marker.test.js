@@ -25,7 +25,7 @@ describe('((FOLD))', () => {
         expect(html).toContain('tall, auburn hair, amber eyes');
     });
 
-    it('stays inside each woman\'s card instead of starting a new entry', () => {
+    it('stays inside each member\'s card instead of starting a new entry', () => {
         const items = blockToItems('PARTY', PARTY);
         expect(items).toHaveLength(2);
         expect(items[0]).toContain('Grill Mom');

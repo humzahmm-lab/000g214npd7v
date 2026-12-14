@@ -2,7 +2,7 @@ import { getSettings, getActiveChatId, getEffectiveRouterCampaignPrefix } from '
 import { saveSettings } from './src/app/runtime-bridge.js';
 import { sendStateRequest } from './llm-client.js';
 import { parseMemoBlocks } from './renderer.js';
-import { escapeHtml, memoForGmContext } from './memo-processor.js';
+import { escapeHtml, memoForGmContext, findMemberSheet } from './memo-processor.js';
 import { getLorebookManifest, scanRecentOutputForPresentNpcs } from './router.js';
 import { SlashCommandAbortController } from '../../../slash-commands/SlashCommandAbortController.js';
 import { setRealtimeVisualizationDisabled } from './src/state/realtime-visualization-guard.js';
@@ -640,15 +640,20 @@ export async function generatePortraitPrompt(entityName) {
     // 1. Entity name
     let contextParts = [`Character Name: ${entityName}`];
 
-    // 2. Current memo — find the entity in CHARACTER, PARTY, COMBAT blocks
+    // 2. Current memo. A party or bench member gets ONLY their own sheet, so the
+    // model can't borrow appearance details from the members listed next to them.
     if (s.currentMemo) {
-        const blocks = parseMemoBlocks(s.currentMemo);
-        const relevantTags = ['CHARACTER', 'PARTY', 'COMBAT'];
-        for (const tag of relevantTags) {
-            const block = blocks[tag];
-            if (!block) continue;
-            if (block.toUpperCase().includes(entityName.toUpperCase())) {
-                contextParts.push(`[${tag}] block (from State Memo):\n${block.trim()}`);
+        const ownSheet = findMemberSheet(s.currentMemo, entityName);
+        if (ownSheet) {
+            contextParts.push(`THIS CHARACTER'S SHEET (primary source of truth for this character's appearance, outfit and current state; describe only this character):\n${ownSheet.trim()}`);
+        } else {
+            const blocks = parseMemoBlocks(s.currentMemo);
+            for (const tag of ['CHARACTER', 'PARTY', 'BENCHED PARTY', 'COMBAT']) {
+                const block = blocks[tag];
+                if (!block) continue;
+                if (block.toUpperCase().includes(entityName.toUpperCase())) {
+                    contextParts.push(`[${tag}] block (from State Memo):\n${block.trim()}`);
+                }
             }
         }
     }

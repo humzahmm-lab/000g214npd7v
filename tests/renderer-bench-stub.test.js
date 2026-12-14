@@ -5,7 +5,7 @@ vi.mock('../portrait-storage.js', () => ({ lookupCustomPortraitSrc: () => '' }))
 import { blockToItems } from '../renderer.js';
 
 describe('[BENCHED PARTY] one-line stubs', () => {
-    it('gives a woman stored without a stat sheet her own card', () => {
+    it('gives a member stored without a stat sheet their own card', () => {
         const block = [
             '- Cleo (Singer · Electric): 30/30 HP',
             '((XPBAR)) 1000/1331 Level 10',

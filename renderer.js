@@ -1611,8 +1611,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     }
 
                     // 2a. Compact bench stub: "Name (Class): Benched (reason)". The tracker
-                    // sometimes stores a boxed woman this way (no stat sheet yet); give her
-                    // her own card instead of folding the line into the previous woman.
+                    // sometimes stores a benched member this way (no stat sheet yet); give them
+                    // their own card instead of folding the line into the previous entry.
                     if (!hpMatch && tag === 'BENCHED PARTY') {
                         const stub = line.match(/^(.+?):\s*(Benched\b.*)$/i);
                         if (stub && !/^status$/i.test(stub[1].trim())) {

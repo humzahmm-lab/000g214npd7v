@@ -69,7 +69,7 @@ function fixMoves(line, { learnset, level, dex, withPp }) {
         if (!info) continue;                                   // not a move in this game
         const taught = mm && /\b(TM|tutor|tutored)\b/i.test(mm[2]);   // e.g. "Body Press (Normal, TM)"
         const learnedAt = learnset ? learnset.get(lc(name)) : undefined;
-        if (!taught && learnedAt !== undefined && learnedAt > level) continue; // too early for her level
+        if (!taught && learnedAt !== undefined && learnedAt > level) continue; // too early for this level
         if (withPp && mm && mm[3] !== undefined && info.pp) {
             const cur = Number(mm[3]);
             const oldMax = Number(mm[4]);
@@ -99,7 +99,7 @@ function fixEntry(lines, kind, dex) {
         base = who.legendaryBase;
     }
     if (!base) return lines;
-    if (kind === 'COMBAT' && !who.wild) return lines;          // only wild women: trainers may boost theirs
+    if (kind === 'COMBAT' && !who.wild) return lines;          // only wild entries: trainers may boost theirs
 
     const out = [...lines];
     let level = who.level;

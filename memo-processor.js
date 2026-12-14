@@ -450,6 +450,23 @@ export function activeSpeciesData(settings) {
     return gs ? gs.speciesData : null;
 }
 
+/**
+ * The sheet of one named member from [PARTY] or [BENCHED PARTY], or '' if there is none.
+ * @param {string} memo
+ * @param {string} name
+ */
+export function findMemberSheet(memo, name) {
+    const key = looseMemberKey(name);
+    if (!memo || !key) return '';
+    for (const tag of ['PARTY', 'BENCHED PARTY']) {
+        const content = parseMemoBlockContent(memo, tag);
+        if (!content) continue;
+        const entry = splitPartyMemberEntries(content).find(e => looseMemberKey(e.name) === key);
+        if (entry) return entry.lines.join('\n');
+    }
+    return '';
+}
+
 export function mergeMemo(currentMemo, aiOutput) {
     const merged = mergeMemoUnchecked(currentMemo, aiOutput);
     const speciesData = activeSpeciesData(getSettings());
@@ -569,11 +586,11 @@ function expTotalOf(entry) {
 }
 
 /**
- * Swaps between [PARTY] and [BENCHED PARTY] must move a woman's whole sheet:
+ * Swaps between [PARTY] and [BENCHED PARTY] must move the whole sheet:
  * - Someone who leaves [PARTY] without landing in [BENCHED PARTY] (and without a
- *   [REMOVE] Name line) is sent to the bench with her last full sheet, so a swap
- *   never deletes her.
- * - Someone who comes out of the bench keeps the Looks line and EXP from her stored
+ *   [REMOVE] Name line) is sent to the bench with their last full sheet, so a swap
+ *   never deletes anyone.
+ * - Someone who comes out of the bench keeps the Looks line and EXP from their stored
  *   sheet when the tracker rewrote them from memory (EXP never drops on the bench).
  * Only applies once the chat uses a bench at all.
  */
@@ -867,15 +884,15 @@ function benchedMemberKeys(memo) {
     return new Set(splitPartyMemberEntries(content).map(e => memberNameKey(e.name)));
 }
 
-function looseMemberKey(name) {
+export function looseMemberKey(name) {
     return (name || '').replace(/\s*\(.*$/, '').trim().toLowerCase();
 }
 
 /**
  * A one-line bench entry such as `- Name (Class): ((PILLS)) OK` has no HP, so it would
  * not parse as its own member and would be glued onto the entry above it. When the
- * name belongs to a woman already in the box, mark the line as a `Benched` stub so it
- * parses as hers (and then keeps her stored sheet).
+ * name belongs to a member already on the bench, mark the line as a `Benched` stub so it
+ * parses as theirs (and then keeps their stored sheet).
  */
 function markStubLinesOfKnownMembers(content, priorEntries) {
     const known = new Set(priorEntries.map(e => looseMemberKey(e.name)));
@@ -890,8 +907,8 @@ function markStubLinesOfKnownMembers(content, priorEntries) {
 /**
  * The tracker only sees a compact bench list and sometimes rewrites [BENCHED PARTY]
  * as a list instead of [BENCH]/[UNBENCH] commands. A rewrite must never silently delete
- * stored women: anyone in the prior bench who is missing from the new list stays, unless
- * the same reply moves her back into [PARTY], [UNBENCH]es her, or writes [REMOVE] Name
+ * stored members: anyone in the prior bench who is missing from the new list stays, unless
+ * the same reply moves them back into [PARTY], [UNBENCH]es them, or writes [REMOVE] Name
  * (sold, given away, released). Command lines are
  * dropped here; applyBenchCommands handles them afterwards.
  * @returns {string} merged block content ('' when only commands remain)
@@ -918,7 +935,7 @@ function keepUnmentionedBenchedMembers(priorMemo, aiOutput, newContent) {
         const k = looseMemberKey(e.name);
         return !present.has(k) && !leaving.has(k);
     });
-    // A one-line entry for a woman already in the box keeps her stored sheet.
+    // A one-line entry for a member already on the bench keeps their stored sheet.
     const priorByKey = new Map(priorEntries.map(e => [looseMemberKey(e.name), e]));
     const listed = newEntries
         .filter(e => !removed.includes(looseMemberKey(e.name)))
@@ -1069,7 +1086,7 @@ function isPartyMemberHeaderLine(line) {
 }
 
 /** @returns {{name: string, lines: string[]}[]} */
-function splitPartyMemberEntries(blockContent) {
+export function splitPartyMemberEntries(blockContent) {
     if (!blockContent || /^(?:REMOVED|EXPIRED|CLEARED|NONE)$/i.test(blockContent.trim())) return [];
     const rawLines = blockContent.split('\n');
     const entries = [];
