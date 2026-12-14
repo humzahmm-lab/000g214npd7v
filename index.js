@@ -1,5 +1,5 @@
 import { initCustomImageApiUi, syncCustomImageApiUi } from './src/features/custom-image-api-ui.js';
-import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
+import { EXAMPLES, COLOR_EXAMPLES, DEFAULT_STOCK_PROMPTS, RT_PROMPTS, BLOCK_ICONS, BLOCK_ORDER, PAGE_SIZE, NO_PAGINATE, buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint, resolveTimePromptKey, resolveTimePromptDisplayTag, buildCyoaPrompt, DEFAULT_CYOA_SLOTS, resolveCyoaChoiceMode, refreshCyoaConfigToShipped, formatTimeOfDay } from './constants.js';
 import { MODULE_NAME, DEFAULT_MODULES, MODULE_BOOK_CATEGORY, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX, getSettings, getBarBackground, migrateCustomFields, saveChatState, getActiveChatId, shouldPreserveLiveChatStateOnBoot, writeModuleSchemaBackup, getPendingModuleSchemaBackup, applyModuleSchemaBackup, applyDeletedCustomTagTombstones, recordDeletedCustomTags, clearDeletedCustomTagTombstones, saveProfile, deleteProfile, getEffectiveRouterCampaignPrefix, sanitizeCampaignPrefixString, buildNpcInstruction, LOREBOOK_FULL_AUDIT_INSTRUCTION, loadStockPromptsFromProfile, getNpcRelationshipMax, getNpcRelationshipMaxDefault, clampRelationshipValue, relationshipBarPct, getFriendshipTier, getAffectionTier, getRelTierBadgeStyle, getRelTierDetailedStyle, getRelTierDetailedLabelStyle, applyRelTierBadgeElement, sanitizeRouterState, rebuildAllModuleInstructions, adjustAllStoredTemplatesForTimeFormat, DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, computeBundledPromptsFingerprint, computeBundledPromptsFingerprintForSnapshot, normalizeBundledPromptsSnapshot, buildBundledPromptsSnapshot, getSnapshotCategoryBlocks, getPromptCategoryImpactBadge, PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS, getDefaultPortraitLocationSystemPrompt, getDefaultPortraitNpcSystemPrompt, getDefaultPortraitCharacterSystemPrompt, isShippedPortraitLocationSystemPrompt, findShippedPortraitLocationPresetId, FACTORY_PORTRAIT_PROMPT_PRESETS, resolveFactoryPortraitPromptBundle, getFactoryPortraitPromptPresetNameSet, DEFAULT_PORTRAIT_PROMPT_PRESET_ID, applyFactoryReset, clearExtensionLocalStorageUiState, stripChatStateGlobalUiPrefs, buildStateTrackerRelationshipCommandInstruction, extractStateTrackerRelationshipCommands, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES, resetLorebookPromptTemplates, writeCriticalSettingsBackup, stampCriticalSettingsSynced, applyCriticalSettingsBackup, isMainSyspromptBackupEnabled, captureMainSyspromptBackup, restoreMainSyspromptStash, hydrateMainSyspromptBackup, getEffectiveBackupText, getLiveMainSyspromptText, setLiveMainSyspromptText, maybeRestoreMainIfTrackerDisabled, isMainSyspromptSourceReady } from './state-manager.js';
 import { snapshotChatSetup, chatSetupsMatch, syncChatSetupCatalogs, removeChatSetupCatalogEntries, clearChatBoundActivations } from './src/state/chat-setup.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES } from './src/state/direct-prompt-system.js';
@@ -84,6 +84,7 @@ import {
     getSettingsOverlayRoot,
 } from './src/ui/settings-overlay.js';
 import { installApiSetupGate, showApiSetupGate, syncApiSetupGate } from './src/ui/api-setup-gate.js';
+import { getActiveStandaloneAnnouncementPromise, installStandaloneAnnouncement } from './src/ui/standalone-announcement.js';
 import { restoreEscapedCyoaChoiceMarkup } from './src/ui/panel/cyoa-markup.js';
 import { captureXpGainAnimationState, playXpGainAnimation } from './src/ui/panel/xp-gain-animation.js';
 import { captureBarChangeAnimationState, playBarChangeAnimations } from './src/ui/panel/bar-change-animation.js';
@@ -4224,7 +4225,7 @@ async function showRngExplanation() {
                     <p style="margin: 6px 0 0 0;"><b>Cons:</b> The LLM can <b>see</b> what number is coming up, potentially lowballing a skill-check DC so that you can pass — though this is in theory; it might not actually do that. It's just possible.</p>`
     )}
                 ${card('🧭', 'CYOA Mode + combat fix the queue',
-        `<p style="margin: 0 0 8px 0;"><b>CYOA Mode</b> fixes the queue's foresight problem. It forces the LLM to commit to the numbers at the end of the <b>previous</b> output, in the choice — e.g. <code>Lockpicking DC 18</code>. That DC is locked in. When it sees the roll on the next turn, the DC is already decided.</p>
+        `<p style="margin: 0 0 8px 0;">With <b>Use DC in choices</b> enabled, CYOA commits to the target in the choice, such as <code>Lockpicking DC 18</code>. The DC is already set when the next turn reveals the RNG Queue.</p>
                     <p style="margin: 0 0 8px 0;">Same goes for <b>combat</b>, which works on a deterministic initiative/turn grid. That also prevents sycophancy.</p>
                     <p style="margin: 0;"><b>RNG Queue only fails</b> in freeform/narrative situations <b>without</b> CYOA Mode — which is why it isn't recommended for that specifically.</p>`
     )}
@@ -4234,7 +4235,7 @@ async function showRngExplanation() {
                 ${card('📋', 'Which system should I use?',
         `<ul style="margin: 4px 0 0 0; padding-left: 20px; text-align: left; list-style-position: outside;">
                         <li style="margin-bottom: 4px;"><b>Pre-Seeded + Tool Calls (recommended without CYOA):</b> Outside combat the model sees only <b>RollTheDice</b>; during an active combat round it sees only the <b>RNG Queue</b>. Prompt and tool schema switch together.</li>
-                        <li style="margin-bottom: 4px;"><b>With CYOA Mode:</b> Prefer the <b>RNG Queue</b> — choice DCs are already committed, so foresight isn't a sycophancy risk.</li>
+                        <li style="margin-bottom: 4px;"><b>With CYOA Mode:</b> The <b>RNG Queue</b> pairs with DCs in choices. With DCs disabled, <b>RollTheDice</b> can resolve checks after a choice is selected.</li>
                         <li><b>Pre-Seeded Only:</b> Queue-only. Use if your model doesn't support function/tool calling. Fine for combat and CYOA; weaker for freeform narrative without CYOA.</li>
                     </ul>`
     )}
@@ -5377,9 +5378,9 @@ export function refreshRenderedView() {
         const footerTime = document.getElementById('rt-footer-time');
         if (footerTime) {
             if (s.panelLayoutMode === 'tabs' && currentTime) {
-                const { emoji, color } = getTimeOfDayInfo(currentTime);
+                const { emoji, color, phase } = getTimeOfDayInfo(currentTime);
                 footerTime.style.display = 'inline-flex';
-                footerTime.style.color = color !== 'inherit' ? color : '';
+                footerTime.style.color = phase ? `var(--rt-time-${phase}, ${color})` : '';
                 footerTime.textContent = emoji ? `${emoji} ${currentTime}` : currentTime;
                 footerTime.title = `Current Time: ${currentTime}`;
             } else {
@@ -5611,6 +5612,15 @@ const DAYNIGHT_PHASE_CLASSES = [
     'rt-phase-afternoon', 'rt-phase-sunset', 'rt-phase-night',
 ];
 
+function syncDayNightCycleControl(settings) {
+    const unsupported = settings.trackerTheme === 'rt-theme-light';
+    $('#rpg_tracker_daynight_cycle')
+        .prop('checked', !unsupported && !!settings.dayNightCycleEnabled)
+        .prop('disabled', unsupported);
+    const note = document.getElementById('rpg_tracker_daynight_unsupported');
+    if (note) note.hidden = !unsupported;
+}
+
 /**
  * Applies day/night cycle styling to all tracker panels: phase CSS vars + header badge.
  * @param {object} settings
@@ -5620,7 +5630,7 @@ function applyDayNightCycleUI(settings, memoText) {
     const timeMatch = (memoText || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
     const currentTimeStr = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
     const phase = currentTimeStr ? getTimeOfDayInfo(currentTimeStr).phase : '';
-    const cycleActive = !!(settings.dayNightCycleEnabled && phase);
+    const cycleActive = !!(settings.trackerTheme !== 'rt-theme-light' && settings.dayNightCycleEnabled && phase);
     const bgNightPhase = phase === 'night' || phase === 'lateNight';
 
     for (const panel of document.querySelectorAll('.rpg-tracker-panel')) {
@@ -5649,7 +5659,8 @@ function refreshDayNightCycleFromMemo(memoText) {
 function refreshDayNightCycleFromCurrentMemo() {
     const settings = getSettings();
     const ta = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rpg-tracker-memo'));
-    refreshDayNightCycleFromMemo(ta ? ta.value : settings.currentMemo || '');
+    syncDayNightCycleControl(settings);
+    applyDayNightCycleUI(settings, ta ? ta.value : settings.currentMemo || '');
 }
 
 /**
@@ -7601,7 +7612,9 @@ function organizeConnectionSettingsUI() {
 
         syncMainSyspromptBackupControlsUi();
 
-        $('#rpg_tracker_daynight_cycle').prop('checked', !!settings.dayNightCycleEnabled).on('change', function () {
+        syncDayNightCycleControl(settings);
+        $('#rpg_tracker_daynight_cycle').on('change', function () {
+            if (settings.trackerTheme === 'rt-theme-light') return;
             settings.dayNightCycleEnabled = !!$(this).prop('checked');
             saveSettings();
             const ta = document.getElementById('rpg-tracker-memo');
@@ -8222,7 +8235,8 @@ function organizeConnectionSettingsUI() {
         // ─── Chat Link ───
         // Bootstrap: restore state for whichever chat is already open (before CHAT_CHANGED can fire).
         sanitizeRouterState(settings);
-        const bootChatId = ctx.chatId || ctx.getCurrentChatId?.() || null;
+        const bootContext = SillyTavern.getContext();
+        const bootChatId = bootContext.chatId || bootContext.getCurrentChatId?.() || null;
         if (bootChatId && settings.chatLinkEnabled && settings.chatStates?.[bootChatId]?.historyStorage
             && !await hydrateChatHistories(settings, bootChatId)) {
             throw new Error(`Could not load file-backed memo/map history for ${bootChatId}; persistence remains closed`);
@@ -8251,7 +8265,6 @@ function organizeConnectionSettingsUI() {
         if (healedFromBackup) {
             toastr['info']('Restored the browser-local tracker configuration you selected.', 'RPG Tracker', { timeOut: 6000 });
         }
-        eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
         // Self-heal relationship values / portraits that a host-side switch may have
         // blanked. Runs after the switch has settled, only for the chat still open.
         eventSource.on(event_types.CHAT_CHANGED, scheduleChatSelfHeal);
@@ -8305,12 +8318,21 @@ function organizeConnectionSettingsUI() {
             applyDeletedCustomTagTombstones();
         }
         if (bootChatId) markStartupChatProjectionReady(bootChatId);
+        eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
+        // Restoration can switch chats during the awaits above, before the listener
+        // is installed. Hydrate and project that chat through the normal switch path.
+        const currentContext = SillyTavern.getContext();
+        const restoredChatId = currentContext.chatId || currentContext.getCurrentChatId?.();
+        if (restoredChatId && restoredChatId !== bootChatId) {
+            await onChatChanged(restoredChatId);
+        }
+        const projectedChatId = runtimeState.currentChatId;
         // Compare the just-loaded (disk) memo against this browser's last-seen live copy
         // BEFORE any boot-time save can mirror the (possibly stale) disk memo over the
         // recovery evidence. Runs regardless of chatLinkEnabled — the top-level currentMemo
         // can go stale from a lost disk write either way.
-        if (LEGACY_LOCAL_RECOVERY_ENABLED && bootChatId) {
-            await ensureLocalMemoRecovery(bootChatId);
+        if (LEGACY_LOCAL_RECOVERY_ENABLED && projectedChatId) {
+            await ensureLocalMemoRecovery(projectedChatId);
         } else if (LEGACY_LOCAL_RECOVERY_ENABLED) {
             console.warn('[RPG Tracker] Memo recovery deferred: no boot chatId');
             setTimeout(() => {
@@ -8321,7 +8343,7 @@ function organizeConnectionSettingsUI() {
             }, 20000);
         }
         // Baseline WAL after boot so the next cancelled save still has a sync snapshot.
-        writeModuleSchemaBackup(bootChatId);
+        writeModuleSchemaBackup(projectedChatId);
         // If we healed from WAL/tombstones, push the repaired schema to disk so settings.js catches up.
         if (strippedTombstones || healedFromBackup || strippedGlobalUi || migratedPortraitScope || isRealtimeVisualizationDisabled()) {
             void saveSettings(true);
@@ -8340,7 +8362,9 @@ function organizeConnectionSettingsUI() {
             if (startupPersistenceReleaseScheduled) return;
             startupPersistenceReleaseScheduled = true;
             setTimeout(() => {
-                void openSettingsPersistenceGate().then(() => {
+                void openSettingsPersistenceGate().then(async () => {
+                    const announcementPromise = getActiveStandaloneAnnouncementPromise();
+                    if (announcementPromise) await announcementPromise;
                     if (typeof _runPromptDefaultsStartupAction === 'function') {
                         const action = _runPromptDefaultsStartupAction;
                         _runPromptDefaultsStartupAction = null;
@@ -8401,16 +8425,17 @@ function organizeConnectionSettingsUI() {
         });
         // Always run activation when Lorebook Agent is live — regardless of chatLinkEnabled —
         // so the correct lorebook stack is live from the very first message.
-        if (isLorebookAgentRuntimeActive(settings) && bootChatId) {
-            _sessionBootstrapChatId = bootChatId;
-            const bootBooks = settings.chatStates?.[bootChatId]?.campaignBooks;
+        const bootstrapChatId = runtimeState.currentChatId;
+        if (isLorebookAgentRuntimeActive(settings) && bootstrapChatId) {
+            _sessionBootstrapChatId = bootstrapChatId;
+            const bootBooks = settings.chatStates?.[bootstrapChatId]?.campaignBooks;
             if (bootBooks?.length && typeof ctx.executeSlashCommandsWithOptions === 'function') {
                 // Fast path: exact book list known — skip the slow registry scan.
                 (async () => {
                     for (const name of bootBooks) {
                         await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${name}"`).catch(() => { });
                     }
-                    const bootPrefix = getEffectiveRouterCampaignPrefix(bootChatId);
+                    const bootPrefix = getEffectiveRouterCampaignPrefix(bootstrapChatId);
                     const worldBookName = bootPrefix ? `${bootPrefix}_World` : 'World';
                     if (settings.worldProgressionEnabled) {
                         await ctx.executeSlashCommandsWithOptions(`/world state=on silent=true "${worldBookName}"`).catch(() => { });
@@ -8420,7 +8445,7 @@ function organizeConnectionSettingsUI() {
                 })();
             } else {
                 // Fallback for first-time chats where no saved book list exists yet.
-                _bootstrapSyncPromise = syncCampaignPrefixAndWorldsForChat(bootChatId, 'BOOTSTRAP')
+                _bootstrapSyncPromise = syncCampaignPrefixAndWorldsForChat(bootstrapChatId, 'BOOTSTRAP')
                     .finally(() => { _bootstrapSyncPromise = null; });
             }
         }
@@ -9244,12 +9269,27 @@ function organizeConnectionSettingsUI() {
         // Theme Select + Wizard
         const themeSelect = $('#rpg_tracker_theme_select');
         themeSelect.val(settings.trackerTheme || 'rt-theme-native');
+        const brightnessSlider = document.getElementById('rpg_tracker_light_brightness');
+        const brightnessValue = document.getElementById('rpg_tracker_light_brightness_value');
+        brightnessSlider.value = String(settings.lightThemeBrightness ?? 100);
+        const previewBrightness = () => {
+            const percent = brightnessSlider.value + '%';
+            document.body.style.setProperty('--rt-light-brightness', percent);
+            brightnessValue.textContent = percent;
+        };
+        previewBrightness();
+        brightnessSlider.addEventListener('input', previewBrightness);
+        brightnessSlider.addEventListener('change', () => {
+            settings.lightThemeBrightness = Number(brightnessSlider.value);
+            saveSettings(true);
+        });
 
         const wizardBlock = document.getElementById('rpg_tracker_theme_wizard_block');
         const showHideWizard = (theme) => {
             if (wizardBlock) wizardBlock.style.display = theme === 'rt-theme-custom' ? 'block' : 'none';
         };
         showHideWizard(settings.trackerTheme || 'rt-theme-native');
+        applyTrackerThemeToDom(settings.trackerTheme);
 
         // Theme Wizard buttons
         document.getElementById('rpg_tracker_theme_generate')?.addEventListener('click', () => {
@@ -9270,7 +9310,10 @@ function organizeConnectionSettingsUI() {
         themeSelect.on('change', function () {
             const newTheme = String($(this).val());
             settings.trackerTheme = newTheme;
-            saveSettings();
+            // Force an immediate write: the debounced path only queues ST's own
+            // saveSettingsDebounced(), so picking a theme and hitting reload right
+            // away silently lost the change and the panel came back on the old theme.
+            saveSettings(true);
             showHideWizard(newTheme);
             applyTrackerThemeToDom(newTheme);
         });
@@ -9715,8 +9758,8 @@ RULES:
             const panel = document.getElementById('rpg_tracker_memo_panel');
             const themeClass = panel ? Array.from(panel.classList).find(c => c.startsWith('rt-theme-')) || 'rt-theme-native' : 'rt-theme-native';
 
-            let html = `<div class="rpg-tracker-panel ${themeClass}" style="display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow-y:auto; padding-right:10px; position:relative; top:auto; right:auto; width:100%; height:auto; background:transparent; border:none; box-shadow:none; resize:none;">`;
-            html += `<div style="font-size:0.85em; opacity:0.85; padding:6px 8px; border:1px solid rgba(255,221,136,0.3); border-radius:6px; background:rgba(255,221,136,0.06);">
+            let html = `<div class="rpg-tracker-panel rt-tag-library-modal ${themeClass}" style="display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow-y:auto; padding-right:10px; position:relative; top:auto; right:auto; width:100%; height:auto; background:transparent; border:none; box-shadow:none; resize:none;">`;
+            html += `<div class="rt-tag-library-tip">
                 💡 Color any tag with a named-color suffix, e.g. <code>((PILLPINK))</code>, <code>((BARRED))</code>, or <code>((PROGRESSGOLDENROD))</code>. For an exact named or hex color, use <code>((TAG - COLOR))</code> (e.g. <code>((PILLS - rebeccapurple))</code> or <code>((PLS - #E5FFCC))</code>). Bar-type tags (<code>((BAR))</code>, <code>((XPBAR))</code>, <code>((PROGRESS))</code>) additionally support a two-color gradient: <code>((BAR - #E5FFCC #003300))</code>.
             </div>`;
             for (let i = 0; i < RENDERING_TAGS_LIBRARY.length; i++) {
@@ -9725,8 +9768,8 @@ RULES:
                 // a default label (e.g. no colon in the example text) don't all
                 // resolve to the same barId and recolor together.
                 const rendered = tryRenderMarker(item, 'TAGLIB', '', i) || `<i>(Failed to render)</i>`;
-                html += `<div style="border: 1px solid rgba(255,255,255,0.1); padding: 8px; border-radius: 6px; background: rgba(0,0,0,0.2);">
-                    <div style="font-family:monospace; font-size:11px; opacity:0.8; margin-bottom:6px; color:#ffdd88;">${escapeHtml(item)}</div>
+                html += `<div class="rt-tag-library-preview">
+                    <code class="rt-tag-library-preview-code">${escapeHtml(item)}</code>
                     <div>${rendered}</div>
                 </div>`;
             }
@@ -9984,19 +10027,18 @@ RULES:
             const bg = parseInt(buttonHex.slice(3, 5), 16);
             const bb = parseInt(buttonHex.slice(5, 7), 16);
             const mechHex = parseCyoaHexColor(cfg?.mechColor, '#ffc966');
-            const mechAccentHex = parseCyoaHexColor(cfg?.mechAccentColor || cfg?.mechColor, '#ffb43c');
+            const mechAccentHex = parseCyoaHexColor(cfg?.mechAccentColor, '');
+            const choiceAccentHex = parseCyoaHexColor(cfg?.choiceAccentColor, '');
             const textColor = (cfg?.buttonTextColor && /^#[0-9a-f]{6}$/i.test(cfg.buttonTextColor))
                 ? cfg.buttonTextColor
                 : 'var(--SmartThemeBodyColor, #e8e8e8)';
             const borderColor = (cfg?.buttonBorderColor && /^#[0-9a-f]{6}$/i.test(cfg.buttonBorderColor))
                 ? cyoaHexToRgba(cfg.buttonBorderColor, 0.55)
-                : 'rgba(120, 80, 220, 0.4)';
+                : 'transparent';
             const borderHover = (cfg?.buttonBorderColor && /^#[0-9a-f]{6}$/i.test(cfg.buttonBorderColor))
                 ? cyoaHexToRgba(cfg.buttonBorderColor, 0.75)
-                : 'rgba(120, 80, 220, 0.7)';
-            const choiceAccent = (cfg?.choiceAccentColor && /^#[0-9a-f]{6}$/i.test(cfg.choiceAccentColor))
-                ? cyoaHexToRgba(cfg.choiceAccentColor, 0.45)
-                : 'rgba(120, 80, 220, 0.35)';
+                : 'transparent';
+            const choiceStripe = choiceAccentHex ? `2px solid ${cyoaHexToRgba(choiceAccentHex, 0.45)}` : 'none';
             return {
                 bg: `rgba(${br},${bg},${bb},${buttonOpacity})`,
                 bgHv: `rgba(${Math.min(br + 40, 255)},${Math.min(bg + 20, 255)},${Math.min(bb + 60, 255)},${Math.min(buttonOpacity + 0.05, 1)})`,
@@ -10004,13 +10046,14 @@ RULES:
                 textColor,
                 borderColor,
                 borderHover,
-                choiceAccent,
+                choiceStripe,
+                choicePadding: choiceAccentHex ? '8px' : '0',
                 mechColor: mechHex,
-                mechBg: cyoaHexToRgba(mechHex, cfg?.mechBgOpacity ?? 0.14),
+                mechBg: cyoaHexToRgba(parseCyoaHexColor(cfg?.mechBgColor, mechHex), cfg?.mechBgOpacity ?? 0.14),
                 dcColor: parseCyoaHexColor(cfg?.dcColor, '#ff9f6b'),
                 modColor: parseCyoaHexColor(cfg?.modColor, '#9fd4ff'),
                 tagColor: parseCyoaHexColor(cfg?.tagColor, '#c9b0ff'),
-                mechAccent: cyoaHexToRgba(mechAccentHex, 0.45),
+                rollStripe: mechAccentHex ? `3px solid ${cyoaHexToRgba(mechAccentHex, 0.45)}` : '',
             };
         }
 
@@ -10025,8 +10068,8 @@ RULES:
                     flex-direction: column !important;
                     gap: 5px !important;
                     margin: 14px 0 4px !important;
-                    padding: 0 0 0 8px !important;
-                    border-left: 2px solid ${st.choiceAccent} !important;
+                    padding: 0 0 0 ${st.choicePadding} !important;
+                    border-left: ${st.choiceStripe} !important;
                 }
                 .mes_text .rt-cyoa-choices > p,
                 .mes_text .rt-cyoa-choices > div,
@@ -10053,8 +10096,8 @@ RULES:
                     flex-direction: column !important;
                     gap: 5px !important;
                     margin: 14px 0 4px !important;
-                    padding: 0 0 0 8px !important;
-                    border-left: 2px solid ${st.choiceAccent} !important;
+                    padding: 0 0 0 ${st.choicePadding} !important;
+                    border-left: ${st.choiceStripe} !important;
                     line-height: 0 !important;
                     font-size: 0 !important;
                 }
@@ -10133,9 +10176,9 @@ RULES:
                     color: ${st.tagColor} !important;
                     font-weight: 600 !important;
                 }
-                .mes_text button[data-cyoa-bound]:has(.rt-cyoa-mech) {
-                    border-left: 3px solid ${st.mechAccent} !important;
-                }
+                ${st.rollStripe ? `.mes_text button[data-cyoa-bound]:has(.rt-cyoa-mech) {
+                    border-left: ${st.rollStripe} !important;
+                }` : ''}
             `;
             let style = document.getElementById('cyoa-dynamic-style');
             if (!style) {
@@ -10609,6 +10652,8 @@ RULES:
         function readConfigFromPopup(popupEl) {
             return {
                 slots:        readSlotsFromPopup(popupEl),
+                choiceMode:   popupEl.querySelector('#cyoa-choice-mode')?.value ?? 'narrative',
+                useDcInChoices: popupEl.querySelector('#cyoa-use-dc')?.checked !== false,
                 useEmojis:    !!popupEl.querySelector('#cyoa-use-emojis')?.checked,
                 useXmlTag:    !!popupEl.querySelector('#cyoa-use-xml')?.checked,
                 useButtonTags: !!popupEl.querySelector('#cyoa-use-buttons')?.checked,
@@ -10623,13 +10668,15 @@ RULES:
 
 
 
+        const CYOA_SWATCH_STYLE = 'width:32px;height:22px;flex-shrink:0;border-radius:4px;border:1px solid currentColor;cursor:pointer;';
+
         /** @param {Record<string, any>} cfg */
         function buildCyoaStylePreviewHtml(cfg) {
             const st = readCyoaStyleSettings(cfg);
-            return `<button type="button" style="display:block;width:100%;text-align:left;padding:6px 10px;border-radius:5px;border:1px solid ${st.borderColor};background:${st.bg};color:${st.textColor};font-size:12px;line-height:1.4;cursor:default;">
+            return `<div style="border-left:${st.choiceStripe};padding-left:${st.choicePadding};"><div style="display:block;width:100%;text-align:left;padding:6px 10px;border-radius:5px;border:1px solid ${st.borderColor};${st.rollStripe ? `border-left:${st.rollStripe};` : ''}background:${st.bg};color:${st.textColor};font-size:12px;line-height:1.4;cursor:default;">
                 3. Slip along the hull's shadows — <span style="color:${st.mechColor};background:${st.mechBg};border-radius:3px;padding:0 4px;font-family:ui-monospace,monospace;">[Stealth (<span style="color:${st.modColor};">(+6)</span> <span style="color:${st.dcColor};">DC 14</span>)]</span>
-            </button>
-            <div style="margin-top:5px;font-size:11px;opacity:0.75;">1. <span style="color:${st.tagColor};font-weight:600;">[Attack]</span> Swing the sword</div>`;
+            </div>
+            <div style="margin-top:5px;font-size:11px;opacity:0.75;">1. <span style="color:${st.tagColor};font-weight:600;">[Attack]</span> Swing the sword</div></div>`;
         }
 
         /** @param {ParentNode} dlg */
@@ -10645,6 +10692,7 @@ RULES:
                 buttonBorderColor: borderCustom ? (dlg.querySelector('#cyoa-border-color')?.value || '') : '',
                 choiceAccentColor: accentCustom ? (dlg.querySelector('#cyoa-accent-color')?.value || '') : '',
                 mechColor: dlg.querySelector('#cyoa-mech-color')?.value || '#ffc966',
+                mechBgColor: dlg.querySelector('#cyoa-mech-bg-color')?.value || '',
                 mechBgOpacity: (parseInt(dlg.querySelector('#cyoa-mech-bg-opacity')?.value ?? '14', 10) / 100),
                 dcColor: dlg.querySelector('#cyoa-dc-color')?.value || '#ff9f6b',
                 modColor: dlg.querySelector('#cyoa-mod-color')?.value || '#9fd4ff',
@@ -10661,9 +10709,81 @@ RULES:
             const hex = dlg.querySelector('#cyoa-btn-color')?.value || '#120a28';
             const pct = parseInt(dlg.querySelector('#cyoa-btn-opacity')?.value ?? '90', 10);
             const label = dlg.querySelector('#cyoa-btn-opacity-label');
+            const mechanicsOpacity = dlg.querySelector('#cyoa-mech-bg-opacity-label');
+            if (mechanicsOpacity) mechanicsOpacity.textContent = `${dlg.querySelector('#cyoa-mech-bg-opacity').value}%`;
+            for (const color of dlg.querySelectorAll('button[data-cyoa-color]')) {
+                color.style.backgroundColor = color.value;
+            }
             const swatch = dlg.querySelector('#cyoa-btn-preview');
             if (label) label.textContent = `${pct}%`;
             if (swatch) swatch.style.background = hex + Math.round(pct / 100 * 255).toString(16).padStart(2, '0');
+        }
+
+        function wireCyoaColorEditor(dlg) {
+            const picker = dlg.querySelector('#cyoa-color-editor');
+            if (!picker) return;
+            const hex = dlg.querySelector('#cyoa-color-hex');
+            const channels = [...picker.querySelectorAll('[data-cyoa-channel]')];
+            let activeSwatch;
+
+            function syncChannels(value) {
+                channels.forEach((channel, i) => {
+                    const offset = 1 + i * 2;
+                    channel.value = parseInt(value.slice(offset, offset + 2), 16);
+                    channel.nextElementSibling.value = channel.value;
+                });
+            }
+
+            function applyColor(value) {
+                if (!activeSwatch || activeSwatch.disabled) return;
+                activeSwatch.value = value;
+                syncChannels(value);
+                refreshCyoaStylePreview(dlg);
+            }
+
+            dlg.addEventListener('click', event => {
+                const swatch = event.target.closest('button[data-cyoa-color]');
+                if (!swatch || swatch.disabled) return;
+                activeSwatch = swatch;
+                hex.value = swatch.value;
+                syncChannels(swatch.value);
+                dlg.querySelector('#cyoa-color-label').textContent = swatch.getAttribute('aria-label');
+                picker.hidden = false;
+                dlg.querySelector('#cyoa-preview-area').scrollIntoView({ block: 'start' });
+                hex.focus({ preventScroll: true });
+                hex.select();
+            });
+
+            picker.addEventListener('input', event => {
+                if (event.target === hex) {
+                    if (/^#[0-9a-f]{6}$/i.test(hex.value)) applyColor(hex.value);
+                    return;
+                }
+                hex.value = '#' + channels.map(channel => Number(channel.value).toString(16).padStart(2, '0')).join('');
+                applyColor(hex.value);
+            });
+            hex.addEventListener('blur', () => {
+                if (activeSwatch) hex.value = activeSwatch.value;
+            });
+
+            const done = dlg.querySelector('#cyoa-close-color');
+            function closePicker(returnFocus) {
+                picker.hidden = true;
+                if (returnFocus) activeSwatch?.focus();
+                activeSwatch = undefined;
+            }
+
+            done.addEventListener('click', () => closePicker(true));
+            picker.addEventListener('keydown', event => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                closePicker(true);
+            });
+            dlg.addEventListener('change', () => {
+                if (activeSwatch?.disabled) closePicker(false);
+            });
+            dlg.querySelector('#cyoa-colors-reset').addEventListener('click', () => closePicker(false));
         }
 
         const CYOA_PRESET_EXPORT_FORMAT = 'multihog-cyoa-preset';
@@ -10770,10 +10890,13 @@ RULES:
             return { name, slots: config.presets[name] };
         }
 
-        function showCyoaSettingsPopup() {
+        function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
             const s = getSettings();
             if (!s.cyoaConfig) s.cyoaConfig = {};
             const cfg = s.cyoaConfig;
+            const choiceMode = resolveCyoaChoiceMode(cfg);
+            const initialMechColor = parseCyoaHexColor(cfg.mechColor, '#ffc966');
+            const initialMechBgColor = parseCyoaHexColor(cfg.mechBgColor, initialMechColor);
 
             const slots = (Array.isArray(cfg.slots) && cfg.slots.length ? cfg.slots : DEFAULT_CYOA_SLOTS)
                 .map((sl) => (sl?.type === 'roll' ? { ...sl, type: 'narrative' } : sl));
@@ -10789,12 +10912,24 @@ RULES:
             const activePreset = presetMatches ? presetMatches[0] : '';
 
             const html = `
-            <div style="font-family:inherit;max-width:560px;min-width:380px;max-height:80vh;overflow-y:auto;overflow-x:hidden;padding-right:4px;box-sizing:border-box;">
-                <div style="font-size:15px;font-weight:bold;margin-bottom:10px;color:var(--SmartThemeBodyColor, #eee);">⚙️ CYOA Mode Settings</div>
+            <div style="font-family:inherit;max-width:560px;min-width:min(380px, 78vw);max-height:80vh;overflow-y:auto;overflow-x:hidden;padding-right:4px;box-sizing:border-box;">
+                <div style="font-size:15px;font-weight:bold;margin-bottom:10px;color:var(--SmartThemeBodyColor, #eee);">${visualsOnly ? 'CYOA Appearance' : '⚙️ CYOA Mode Settings'}</div>
+                ${visualsOnly ? '' : `
                 <div style="margin-bottom:14px;padding:8px 10px;border-radius:6px;background:rgba(120,80,220,0.12);border:1px solid rgba(120,80,220,0.35);font-size:11.5px;line-height:1.45;color:var(--SmartThemeBodyColor,#eee);">
-                    <div style="font-weight:600;margin-bottom:4px;">Recommended: Pre-Seeded RNG (RNG Queue)</div>
-                    <div style="opacity:0.9;">In Narrator Configuration, prefer <b>Pre-Seeded RNG</b> / the RNG Queue for CYOA mode. <b>RollTheDice</b> tool calls mostly add cost and latency here — choice DCs are already pre-committed in the buttons, so there is no sycophancy risk to solve with live tool rolls.</div>
+                    <div style="opacity:0.9;">With <b>Use DC in choices</b> enabled, choice DCs are set before the next RNG Queue is revealed. With it disabled, <b>RollTheDice</b> can resolve checks after the player selects a choice.</div>
                 </div>
+
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12px;">
+                    Choice generation
+                    <select id="cyoa-choice-mode" class="text_pole" style="flex:1;">
+                        <option value="narrative" ${choiceMode === 'narrative' ? 'selected' : ''}>Narrative-decided choices</option>
+                        <option value="custom" ${choiceMode === 'custom' ? 'selected' : ''}>Custom</option>
+                    </select>
+                </label>
+                <label id="cyoa-narrative-count" ${choiceMode === 'custom' ? 'hidden' : ''} style="font-size:12px;">
+                    Number of choices <input type="number" id="cyoa-choice-count" class="text_pole" min="1" max="32" value="${slots.length}" style="width:60px;" />
+                </label>
+                <div id="cyoa-custom-slots" ${choiceMode === 'custom' ? '' : 'hidden'}>
 
                 <div style="font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Presets</div>
                 <div style="display:flex;gap:5px;margin-bottom:12px;align-items:center;">
@@ -10815,9 +10950,13 @@ RULES:
                     ${slots.map((sl, i) => buildCyoaSlotRow(sl, i)).join('')}
                 </div>
                 <button id="cyoa-add-slot" style="margin-top:6px;width:100%;background:rgba(120,80,220,0.15);border:1px dashed rgba(120,80,220,0.5);border-radius:5px;color:var(--SmartThemeBodyColor,#eee);padding:4px 0;cursor:pointer;font-size:12px;">+ Add Choice</button>
+                </div>
 
                 <div style="margin-top:14px;font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Format Options</div>
                 <div style="display:flex;flex-direction:column;gap:5px;padding-left:4px;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;">
+                        <input type="checkbox" id="cyoa-use-dc" ${checked(cfg.useDcInChoices)} /> Use DC in choices
+                    </label>
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;">
                         <input type="checkbox" id="cyoa-use-emojis" ${checked(cfg.useEmojis)} /> Use fitting emojis
                     </label>
@@ -10832,58 +10971,69 @@ RULES:
                     </label>
                 </div>
 
+                `}
+                <div id="cyoa-preview-area" style="margin-top:10px;">
+                    <div style="font-size:11px;margin-bottom:4px;">Live preview</div>
+                    <div id="cyoa-style-preview"></div>
+                    <fieldset id="cyoa-color-editor" hidden style="margin:8px 0;padding:6px 10px;">
+                        <legend id="cyoa-color-label"></legend>
+                        <label>Hex <input id="cyoa-color-hex" class="text_pole" type="text" size="8" maxlength="7" spellcheck="false" style="width:auto;" /></label>
+                        ${['Red', 'Green', 'Blue'].map(channel => `<label style="display:grid;grid-template-columns:4em 1fr 3em;align-items:center;">
+                            ${channel} <input type="range" min="0" max="255" data-cyoa-channel /><output></output>
+                        </label>`).join('')}
+                        <button type="button" id="cyoa-close-color" class="menu_button">Done</button>
+                    </fieldset>
+                </div>
+
                 <div style="margin-top:14px;font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Button Appearance</div>
                 <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:6px;background:rgba(0,0,0,0.15);border:1px solid rgba(255,255,255,0.06);">
                     <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
                         <span style="min-width:92px;opacity:0.85;">Background</span>
-                        <input type="color" id="cyoa-btn-color" value="${cfg.buttonColor || '#120a28'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" />
+                        <button type="button" data-cyoa-color aria-label="Button background" id="cyoa-btn-color" value="${cfg.buttonColor || '#120a28'}" style="${CYOA_SWATCH_STYLE}"></button>
                         <input type="range" id="cyoa-btn-opacity" min="0" max="100" value="${Math.round((cfg.buttonOpacity ?? 0.9) * 100)}" style="flex:1;min-width:70px;max-width:110px;accent-color:rgba(120,80,220,0.8);" />
                         <span id="cyoa-btn-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.buttonOpacity ?? 0.9) * 100)}%</span>
                         <span id="cyoa-btn-preview" style="display:inline-block;width:24px;height:18px;border-radius:3px;border:1px solid rgba(255,255,255,0.25);background:${cfg.buttonColor || '#120a28'};"></span>
                     </label>
                     <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
                         <span style="min-width:92px;opacity:0.85;">Text colour</span>
-                        <input type="color" id="cyoa-text-color" value="${cfg.buttonTextColor || '#e8e8e8'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" ${cfg.buttonTextColor ? '' : 'disabled'} />
+                        <button type="button" data-cyoa-color aria-label="Button text" id="cyoa-text-color" value="${cfg.buttonTextColor || '#e8e8e8'}" style="${CYOA_SWATCH_STYLE}" ${cfg.buttonTextColor ? '' : 'disabled'}></button>
                         <label style="display:flex;align-items:center;gap:4px;font-size:11px;opacity:0.8;cursor:pointer;"><input type="checkbox" id="cyoa-text-theme" ${cfg.buttonTextColor ? '' : 'checked'} /> Theme default</label>
                     </label>
                     <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
                         <span style="min-width:92px;opacity:0.85;">Border</span>
                         <input type="checkbox" id="cyoa-border-custom" ${cfg.buttonBorderColor ? 'checked' : ''} />
-                        <input type="color" id="cyoa-border-color" value="${cfg.buttonBorderColor || '#7850dc'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" ${cfg.buttonBorderColor ? '' : 'disabled'} />
+                        <button type="button" data-cyoa-color aria-label="Button border" id="cyoa-border-color" value="${cfg.buttonBorderColor || '#7850dc'}" style="${CYOA_SWATCH_STYLE}" ${cfg.buttonBorderColor ? '' : 'disabled'}></button>
                         <span style="font-size:10px;opacity:0.55;">Custom border colour</span>
                     </label>
                     <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
                         <span style="min-width:92px;opacity:0.85;">Choice stripe</span>
                         <input type="checkbox" id="cyoa-accent-custom" ${cfg.choiceAccentColor ? 'checked' : ''} />
-                        <input type="color" id="cyoa-accent-color" value="${cfg.choiceAccentColor || '#7850dc'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" ${cfg.choiceAccentColor ? '' : 'disabled'} />
+                        <button type="button" data-cyoa-color aria-label="Choice accent" id="cyoa-accent-color" value="${cfg.choiceAccentColor || '#7850dc'}" style="${CYOA_SWATCH_STYLE}" ${cfg.choiceAccentColor ? '' : 'disabled'}></button>
                         <span style="font-size:10px;opacity:0.55;">Left accent on choice block</span>
                     </label>
                 </div>
 
                 <div style="margin-top:14px;font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Bracket Highlights</div>
                 <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:6px;background:rgba(0,0,0,0.15);border:1px solid rgba(255,255,255,0.06);">
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics</span><input type="color" id="cyoa-mech-color" value="${cfg.mechColor || '#ffc966'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" /></label>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mech background</span><input type="range" id="cyoa-mech-bg-opacity" min="0" max="100" value="${Math.round((cfg.mechBgOpacity ?? 0.14) * 100)}" style="flex:1;max-width:120px;accent-color:rgba(255,180,60,0.85);" /><span id="cyoa-mech-bg-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.mechBgOpacity ?? 0.14) * 100)}%</span></label>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">DC / vs AC</span><input type="color" id="cyoa-dc-color" value="${cfg.dcColor || '#ff9f6b'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" /></label>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Modifiers</span><input type="color" id="cyoa-mod-color" value="${cfg.modColor || '#9fd4ff'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" /></label>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Prefix / trait</span><input type="color" id="cyoa-tag-color" value="${cfg.tagColor || '#c9b0ff'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" /></label>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;"><span style="min-width:92px;opacity:0.85;">Roll accent</span><input type="checkbox" id="cyoa-mech-accent-custom" ${cfg.mechAccentColor ? 'checked' : ''} /><input type="color" id="cyoa-mech-accent-color" value="${cfg.mechAccentColor || cfg.mechColor || '#ffb43c'}" style="width:32px;height:22px;padding:1px 2px;border-radius:4px;border:1px solid rgba(255,255,255,0.2);background:none;cursor:pointer;" ${cfg.mechAccentColor ? '' : 'disabled'} /><span style="font-size:10px;opacity:0.55;">Left stripe on roll choices</span></label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics text</span><button type="button" data-cyoa-color aria-label="Mechanics text" id="cyoa-mech-color" value="${initialMechColor}" style="${CYOA_SWATCH_STYLE}"></button></label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics background</span><button type="button" data-cyoa-color aria-label="Mechanics background" id="cyoa-mech-bg-color" value="${initialMechBgColor}" style="${CYOA_SWATCH_STYLE}"></button><input type="range" id="cyoa-mech-bg-opacity" aria-label="Mechanics background opacity" min="0" max="100" value="${Math.round((cfg.mechBgOpacity ?? 0.14) * 100)}" style="flex:1;max-width:120px;accent-color:rgba(255,180,60,0.85);" /><span id="cyoa-mech-bg-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.mechBgOpacity ?? 0.14) * 100)}%</span></label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">DC / vs AC</span><button type="button" data-cyoa-color aria-label="DC / vs AC" id="cyoa-dc-color" value="${cfg.dcColor || '#ff9f6b'}" style="${CYOA_SWATCH_STYLE}"></button></label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Modifiers</span><button type="button" data-cyoa-color aria-label="Modifiers" id="cyoa-mod-color" value="${cfg.modColor || '#9fd4ff'}" style="${CYOA_SWATCH_STYLE}"></button></label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Prefix / trait</span><button type="button" data-cyoa-color aria-label="Prefix / trait" id="cyoa-tag-color" value="${cfg.tagColor || '#c9b0ff'}" style="${CYOA_SWATCH_STYLE}"></button></label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;"><span style="min-width:92px;opacity:0.85;">Roll accent</span><input type="checkbox" id="cyoa-mech-accent-custom" ${cfg.mechAccentColor ? 'checked' : ''} /><button type="button" data-cyoa-color aria-label="Roll accent" id="cyoa-mech-accent-color" value="${cfg.mechAccentColor || cfg.mechColor || '#ffb43c'}" style="${CYOA_SWATCH_STYLE}" ${cfg.mechAccentColor ? '' : 'disabled'}></button><span style="font-size:10px;opacity:0.55;">Left stripe on roll choices</span></label>
                     <div style="display:flex;justify-content:flex-end;margin-top:2px;"><button type="button" id="cyoa-colors-reset" style="font-size:10px;background:none;border:1px solid rgba(255,255,255,0.18);border-radius:4px;color:inherit;padding:2px 8px;cursor:pointer;opacity:0.75;">Reset colours to default</button></div>
                 </div>
 
-                <div style="margin-top:10px;">
-                    <div style="font-size:10px;opacity:0.55;margin-bottom:4px;">Live preview</div>
-                    <div id="cyoa-style-preview"></div>
-                </div>
-
+                ${visualsOnly ? '' : `
                 <div style="margin-top:14px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
                         <span style="font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;">CYOA Prompt</span>
                         <button id="cyoa-reset-prompt" style="font-size:11px;background:none;border:1px solid rgba(255,255,255,0.2);border-radius:4px;color:inherit;padding:2px 10px;cursor:pointer;opacity:0.7;" title="Regenerate from slots above">↺ Regenerate</button>
                     </div>
                     <div style="font-size:10px;opacity:0.5;margin-bottom:5px;">Live preview — edits are saved on Apply. Changing slots/format auto-regenerates.</div>
-                    <textarea id="cyoa-prompt-textarea" class="text_pole" rows="10" style="width:100%;font-size:11px;font-family:monospace;resize:vertical;background:rgba(0,0,0,0.3);box-sizing:border-box;">${initialPrompt}</textarea>
+                    <textarea id="cyoa-prompt-textarea" class="text_pole" rows="10" style="width:100%;font-size:11px;font-family:monospace;resize:vertical;background:rgba(0,0,0,0.3);box-sizing:border-box;">${escapeCyoaPresetHtml(initialPrompt)}</textarea>
                 </div>
+                `}
             </div>`;
 
             const popup = new Popup(html, POPUP_TYPE.CONFIRM, '', { okButton: 'Apply', cancelButton: 'Cancel' });
@@ -10892,6 +11042,7 @@ RULES:
             // persists on the object even after ST removes the element from the document.
             const dlg = popup.dlg;
             refreshCyoaStylePreview(dlg);
+            wireCyoaColorEditor(dlg);
 
             // Wire up all interactivity directly on dlg — no requestAnimationFrame needed
             if (dlg) {
@@ -10926,7 +11077,25 @@ RULES:
                         if (inp) inp.disabled = !e.target.checked;
                         refreshCyoaStylePreview(dlg);
                     }
-                    if (e.target.matches('#cyoa-use-emojis, #cyoa-use-xml, #cyoa-use-buttons')) {
+                    if (e.target.id === 'cyoa-choice-mode') {
+                        const custom = e.target.value === 'custom';
+                        dlg.querySelector('#cyoa-custom-slots').hidden = !custom;
+                        dlg.querySelector('#cyoa-narrative-count').hidden = custom;
+                        dlg.querySelector('#cyoa-choice-count').value = readSlotsFromPopup(dlg).length;
+                        regeneratePromptPreview(dlg);
+                    }
+                    if (e.target.id === 'cyoa-choice-count') {
+                        const list = dlg.querySelector('#cyoa-slot-list');
+                        const rows = [...list.querySelectorAll('.cyoa-slot-row')];
+                        const count = Math.min(32, Math.max(1, Math.round(e.target.valueAsNumber || rows.length)));
+                        e.target.value = count;
+                        rows.slice(count).forEach(row => row.remove());
+                        for (let i = rows.length; i < count; i++) {
+                            list.insertAdjacentHTML('beforeend', buildCyoaSlotRow({ type: 'narrative' }, i));
+                        }
+                        regeneratePromptPreview(dlg);
+                    }
+                    if (e.target.matches('#cyoa-use-emojis, #cyoa-use-xml, #cyoa-use-buttons, #cyoa-use-dc')) {
                         regeneratePromptPreview(dlg);
                     }
                     if (e.target.id === 'cyoa-preset-select') {
@@ -10946,25 +11115,15 @@ RULES:
                         || e.target.classList.contains('cyoa-slot-custom-text')) {
                         regeneratePromptPreview(dlg);
                     }
-                    // Live colour preview
-                    const styleInputIds = new Set([
-                        'cyoa-btn-color', 'cyoa-btn-opacity', 'cyoa-text-color', 'cyoa-border-color',
-                        'cyoa-accent-color', 'cyoa-mech-color', 'cyoa-mech-bg-opacity', 'cyoa-dc-color',
-                        'cyoa-mod-color', 'cyoa-tag-color', 'cyoa-mech-accent-color',
-                    ]);
-                    if (styleInputIds.has(e.target.id)) {
-                        if (e.target.id === 'cyoa-mech-bg-opacity') {
-                            const lbl = dlg.querySelector('#cyoa-mech-bg-opacity-label');
-                            if (lbl) lbl.textContent = `${e.target.value}%`;
-                        }
-                        refreshCyoaStylePreview(dlg);
-                    }
+                    if (e.target.matches('#cyoa-btn-opacity, #cyoa-mech-bg-opacity')) refreshCyoaStylePreview(dlg);
                 });
 
                 dlg.addEventListener('click', (e) => {
                     if (e.target.id === 'cyoa-colors-reset') {
                         const setVal = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.value = val; };
                         const setChk = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.checked = val; };
+                        setVal('#cyoa-btn-color', '#120a28');
+                        setVal('#cyoa-btn-opacity', '90');
                         setVal('#cyoa-text-color', '#e8e8e8');
                         setChk('#cyoa-text-theme', true);
                         setChk('#cyoa-border-custom', false);
@@ -10972,6 +11131,7 @@ RULES:
                         setChk('#cyoa-accent-custom', false);
                         setVal('#cyoa-accent-color', '#7850dc');
                         setVal('#cyoa-mech-color', '#ffc966');
+                        setVal('#cyoa-mech-bg-color', '#ffc966');
                         setVal('#cyoa-mech-bg-opacity', '14');
                         setVal('#cyoa-dc-color', '#ff9f6b');
                         setVal('#cyoa-mod-color', '#9fd4ff');
@@ -11072,26 +11232,29 @@ RULES:
                 // dlg is still valid (ST keeps the object alive) — read directly from it
                 const freshS = getSettings();
                 if (!freshS.cyoaConfig) freshS.cyoaConfig = {};
-                freshS.cyoaConfig.slots          = readSlotsFromPopup(dlg);
-                freshS.cyoaConfig.useEmojis      = !!dlg.querySelector('#cyoa-use-emojis')?.checked;
-                freshS.cyoaConfig.useXmlTag      = !!dlg.querySelector('#cyoa-use-xml')?.checked;
-                freshS.cyoaConfig.useButtonTags  = !!dlg.querySelector('#cyoa-use-buttons')?.checked;
-                freshS.cyoaConfig.stripOldChoicesFromPrompt = !!dlg.querySelector('#cyoa-strip-old-prompt')?.checked;
-                const styleCfg = readCyoaStyleFromDialog(dlg);
-                Object.assign(freshS.cyoaConfig, styleCfg);
-                const promptTa = dlg.querySelector('#cyoa-prompt-textarea')?.value?.trim() || '';
-                const generated = buildCyoaPrompt(freshS.cyoaConfig);
-                if (promptTa && promptTa !== generated) {
-                    freshS.cyoaConfig.useCustomPrompt = true;
-                    freshS.cyoaConfig.customPromptText = promptTa;
-                } else {
-                    freshS.cyoaConfig.useCustomPrompt = false;
-                    freshS.cyoaConfig.customPromptText = '';
+                const appearance = readCyoaStyleFromDialog(dlg);
+                if (appearance.mechBgColor === initialMechBgColor
+                    && (cfg.mechBgColor || appearance.mechColor === initialMechColor)) {
+                    delete appearance.mechBgColor;
+                }
+                Object.assign(freshS.cyoaConfig, appearance);
+                if (!visualsOnly) {
+                    Object.assign(freshS.cyoaConfig, readConfigFromPopup(dlg));
+                    freshS.cyoaConfig.stripOldChoicesFromPrompt = !!dlg.querySelector('#cyoa-strip-old-prompt')?.checked;
+                    const promptTa = dlg.querySelector('#cyoa-prompt-textarea')?.value?.trim() || '';
+                    const generated = buildCyoaPrompt(freshS.cyoaConfig);
+                    if (promptTa && promptTa !== generated) {
+                        freshS.cyoaConfig.useCustomPrompt = true;
+                        freshS.cyoaConfig.customPromptText = promptTa;
+                    } else {
+                        freshS.cyoaConfig.useCustomPrompt = false;
+                        freshS.cyoaConfig.customPromptText = '';
+                    }
                 }
 
                 saveSettings();
                 updateCyoaStyle();
-                scheduleAutoApply();
+                if (!visualsOnly) scheduleAutoApply();
             });
         }
 
@@ -11176,6 +11339,7 @@ RULES:
 
         // ── CYOA Settings Cog Buttons ──
         globalThis._rpgOpenCyoaSettings = showCyoaSettingsPopup;
+        document.getElementById('rpg_cyoa_visual_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup({ visualsOnly: true }));
         document.getElementById('rpg_cyoa_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup());
         document.getElementById('rt_onboarding_cyoa_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup());
 
@@ -12868,7 +13032,7 @@ RULES:
             $('#rpg_tracker_chat_link_enabled').prop('checked', !!s.chatLinkEnabled);
             $('#rpg_tracker_chat_setup_link_enabled').prop('checked', !!s.chatSetupLinkEnabled);
             $('#rpg_tracker_debug').prop('checked', !!s.debugMode);
-            $('#rpg_tracker_daynight_cycle').prop('checked', !!s.dayNightCycleEnabled);
+            syncDayNightCycleControl(s);
             $('#rpg_tracker_xp_bar_bottom').prop('checked', !!s.xpBarAtBottom);
             if (typeof globalThis._rpgSyncPanelBgSettingsUi === 'function') {
                 globalThis._rpgSyncPanelBgSettingsUi();
@@ -13070,6 +13234,7 @@ RULES:
     // Add wand button to toggle panel visibility
     addWandButton();
     installApiSetupGate();
+    installStandaloneAnnouncement();
 
     function updateTrackerFontSize(size) {
         const panel = document.getElementById('rpg-tracker-panel');

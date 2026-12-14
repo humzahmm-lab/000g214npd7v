@@ -5,6 +5,7 @@ import { getActiveChatId } from '../../state/chat-persistence.js';
 import { createChatCommitGuard } from '../../state/pass-affinity.js';
 import { setLocationMappingEnabled, LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { applyMapArchitectOpenerToUi, normalizeMapArchitectOpener, syncMapArchitectOpenerNestedVisibility } from '../../../map-architect-opener.js';
+import { showStandaloneAnnouncement } from '../standalone-announcement.js';
 
 export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRefresh = null) {
     const runtime = getRuntimeActions();
@@ -15,6 +16,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
 
     bindQuickStartEvents(el);
     bindCharacterCreationConnectionSettings(el);
+    el.querySelector('.rt-onboarding-new-btn')?.addEventListener('click', showStandaloneAnnouncement);
 
     const characterConnectionShortcut = el.querySelector('#rt-open-character-creation-connection-settings');
     if (characterConnectionShortcut && !characterConnectionShortcut._bound) {

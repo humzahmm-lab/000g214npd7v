@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
 
@@ -56,6 +57,81 @@ describe('General & Visuals settings', () => {
         expect(generalMarkup).toContain('<b>Map Appearance</b>');
         expect(generalMarkup).toContain('id="rpg_open_map_themes"');
         expect(generalMarkup).toContain('managed under Persistent Maps');
+    });
+
+    it('offers CYOA appearance in UI Appearance alongside the full CYOA settings', () => {
+        const appearanceStart = settingsMarkup.indexOf('<b>UI Appearance</b>');
+        const appearanceEnd = settingsMarkup.indexOf('<b>Portraits and Location Images</b>');
+        const appearanceMarkup = settingsMarkup.slice(appearanceStart, appearanceEnd);
+        expect(appearanceMarkup).toContain('id="rpg_cyoa_visual_settings_btn"');
+        expect(settingsMarkup).toContain('id="rpg_cyoa_settings_btn"');
+
+        const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        expect(indexSource).toContain("getElementById('rpg_cyoa_visual_settings_btn')?.addEventListener('click', () => showCyoaSettingsPopup({ visualsOnly: true }))");
+    });
+
+    it('refreshes the CYOA button preview using the selected color and opacity', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const start = source.indexOf('        function refreshCyoaStylePreview(');
+        const end = source.indexOf('        function wireCyoaColorEditor(', start);
+        const swatch = { style: {} };
+        const controls = {
+            '#cyoa-style-preview': {},
+            '#cyoa-btn-color': { value: '#123456' },
+            '#cyoa-btn-opacity': { value: '50' },
+            '#cyoa-btn-opacity-label': {},
+            '#cyoa-btn-preview': swatch,
+        };
+        const dlg = {
+            querySelector: selector => controls[selector],
+            querySelectorAll: () => [],
+        };
+        runInNewContext(source.slice(start, end) + 'refreshCyoaStylePreview(dlg);', {
+            dlg,
+            readCyoaStyleFromDialog: () => ({ buttonColor: '#123456' }),
+            buildCyoaStylePreviewHtml: () => '<div>Preview</div>',
+        });
+
+        expect(swatch.style.background).toBe('#12345680');
+        expect(controls['#cyoa-btn-opacity-label'].textContent).toBe('50%');
+    });
+
+    it('applies only the selected CYOA border and stripes to the preview and live choices', () => {
+        const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+        const styleCode = source.slice(source.indexOf('        function parseCyoaHexColor('),
+            source.indexOf('        function escapeCyoaHtml('));
+        const previewCode = source.slice(source.indexOf('        function buildCyoaStylePreviewHtml('),
+            source.indexOf('        function readCyoaStyleFromDialog('));
+        const style = {};
+        const settings = {};
+        const render = runInNewContext(styleCode + previewCode + `
+            cfg => {
+                settings.cyoaConfig = cfg;
+                updateCyoaStyle();
+                return buildCyoaStylePreviewHtml(cfg);
+            }
+        `, { settings, getSettings: () => settings, document: { getElementById: () => style } });
+
+        const plain = render({ mechColor: '#ffc966' });
+        expect(plain).toContain('border-left:none;padding-left:0');
+        expect(plain).toContain('border:1px solid transparent;');
+        expect(plain).not.toContain('border-left:3px');
+        expect(style.textContent).toContain('border: 1px solid transparent !important;');
+        expect(style.textContent).toContain('border-color: transparent !important;');
+        expect(style.textContent).toContain('border-left: none !important;');
+        expect(style.textContent).not.toContain('border-left: 3px');
+
+        const outlined = render({ buttonBorderColor: '#123456' });
+        expect(outlined).toContain('border:1px solid rgba(18,52,86,0.55);');
+        expect(outlined).not.toContain('border-left:3px');
+        expect(style.textContent).toContain('border-color: rgba(18,52,86,0.75) !important;');
+
+        const striped = render({ choiceAccentColor: '#123456', mechAccentColor: '#abcdef' });
+        expect(striped).toContain('border:1px solid transparent;');
+        expect(striped).toContain('border-left:2px solid rgba(18,52,86,0.45);');
+        expect(striped).toContain('border-left:3px solid rgba(171,205,239,0.45);');
+        expect(style.textContent).toContain('border-left: 2px solid rgba(18,52,86,0.45) !important;');
+        expect(style.textContent).toContain('border-left: 3px solid rgba(171,205,239,0.45) !important;');
     });
 
     it('places Connections & Models immediately after General & Visuals', () => {

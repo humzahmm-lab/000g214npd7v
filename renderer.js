@@ -66,14 +66,16 @@ export function getTimeOfDayInfo(str) {
         h < 18 ? '🌤️' : // afternoon
         h < 20 ? '🌇' : // sunset
         '🌃';           // night
+    // Phase colors are custom properties so light themes can substitute darker,
+    // readable variants; the fallbacks are the original dark-theme palette.
     const color =
-        h < 5  ? '#9999ff' : // late night (cool blue)
-        h < 7  ? '#ffccaa' : // dawn (peach)
-        h < 12 ? '#ffffbb' : // morning (pale yellow)
-        h < 14 ? '#ffffff' : // midday (white)
-        h < 18 ? '#fff2cc' : // afternoon (warm cream)
-        h < 20 ? '#ffaa55' : // sunset (orange)
-        '#7777ee';           // night (indigo)
+        h < 5  ? 'var(--rt-tod-late-night, #9999ff)' : // late night (cool blue)
+        h < 7  ? 'var(--rt-tod-dawn, #ffccaa)' :       // dawn (peach)
+        h < 12 ? 'var(--rt-tod-morning, #ffffbb)' :    // morning (pale yellow)
+        h < 14 ? 'var(--rt-tod-midday, #ffffff)' :     // midday (white)
+        h < 18 ? 'var(--rt-tod-afternoon, #fff2cc)' :  // afternoon (warm cream)
+        h < 20 ? 'var(--rt-tod-sunset, #ffaa55)' :     // sunset (orange)
+        'var(--rt-tod-night, #7777ee)';                // night (indigo)
 
     return { hour: h, emoji, color, phase };
 }
@@ -1070,7 +1072,8 @@ export function renderDayNightBadge(str) {
         // 1. Process [Rarity] tags. They hide the tag and color everything that follows them.
         const rarityRx = /\[(poor|common|uncommon|rare|epic|legendary|artifact|heirloom)\]\s*([\s\S]*)/gi;
         let processed = str.replace(rarityRx, (match, rarity, rest) => {
-            const color = RARITY_COLORS[rarity.toLowerCase()];
+            const tier = rarity.toLowerCase();
+            const color = `var(--rt-rarity-${tier}, ${RARITY_COLORS[tier]})`;
             // Recursively process 'rest' for any font tags, but skip rarity tags (already handled)
             const safeInner = escapeHtmlWithColor(rest);
             spans.push(`<span style="color:${color}">${safeInner}</span>`);
@@ -1498,6 +1501,21 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         continue;
                     }
 
+                    const initiative = tag === 'COMBAT' ? line.match(/^initiative(?:\s*\/\s*turn order)?\s*:\s*(.+)$/i) : null;
+                    if (initiative) {
+                        const entries = initiative[1].split(/\s*(?:->|→)\s*/).filter(Boolean);
+                        const turns = entries.map(entry => {
+                            const roll = entry.match(/^(.+?)\s+\(([+-]?\d+)\)$/);
+                            const name = roll ? roll[1] : entry;
+                            const score = roll ? ` <span class="rt-unit-icon">${escapeHtml(roll[2])}</span>` : '';
+                            return `<li class="rt-unit-pill no-desc"><span class="rt-unit-name">${escapeHtmlWithColor(name)}</span>${score}</li>`;
+                        }).join('');
+                        results.push(`<div class="rt-combat-initiative"><span class="rt-entity-sub-label">Initiative/Turn Order:</span> <ol class="rt-units-container" role="list" aria-label="Initiative order">${turns}</ol></div>`);
+                        lastEntityIdx = -1;
+                        currentEntity = '';
+                        continue;
+                    }
+
                     // Optional combat-side headers. Headerless blocks continue to
                     // parse exactly as before, with combatants treated as enemies.
                     const combatSide = tag === 'COMBAT' ? parseCombatSideHeader(line) : null;
@@ -1698,10 +1716,10 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     }
                     const asMarker = tryRenderMarker(line, tag, '', idx);
                     if (asMarker !== null) return asMarker;
-                    const { emoji: lineEmoji, color } = getTimeOfDayInfo(line);
+                    const { emoji: lineEmoji, color, phase } = getTimeOfDayInfo(line);
                     const linePrefix = lineEmoji ? `<span class="rt-tod-emoji" style="margin-right:4px;">${lineEmoji}</span>` : '';
-                    const content = (color !== 'inherit') 
-                        ? `<span style="color: ${color};">${escapeHtmlWithColor(line)}</span>`
+                    const content = phase
+                        ? `<span style="color: var(--rt-time-${phase}, ${color});">${escapeHtmlWithColor(line)}</span>`
                         : escapeHtmlWithColor(line);
                     return `<div class="rt-card-line">${linePrefix}${content}</div>`;
                 });
@@ -2018,10 +2036,13 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             const startTimeInputVal = obSettings.initialTime || '08:00 AM';
 
             return `<div class="rt-empty" style="text-align: left; align-items: flex-start; padding: 12px; gap: 10px; overflow-y: auto;">
-                <a class="rt-bmc-btn" href="https://buymeacoffee.com/multihog" target="_blank" rel="noopener noreferrer" title="Buy Me a Coffee">
-                    <img src="${escapeHtml(BUY_ME_A_COFFEE_ICON)}" alt="" width="14" height="20">
-                    <span>Buy Me a Coffee</span>
-                </a>
+                <div class="rt-onboarding-top-actions">
+                    <button type="button" class="rt-onboarding-new-btn" aria-label="NEW: Multihog Standalone announcement" aria-haspopup="dialog">NEW</button>
+                    <a class="rt-bmc-btn" href="https://buymeacoffee.com/multihog" target="_blank" rel="noopener noreferrer" title="Buy Me a Coffee">
+                        <img src="${escapeHtml(BUY_ME_A_COFFEE_ICON)}" alt="" width="14" height="20">
+                        <span>Buy Me a Coffee</span>
+                    </a>
+                </div>
                 <div style="text-align: center; width: 100%; margin-bottom: 2px; flex-shrink: 0;">
                     <div class="rt-empty-icon rt-onboarding-crest" aria-label="Fencers guarding a shield">
                         <span class="rt-onboarding-crest-fencer" aria-hidden="true">🤺</span>
@@ -2393,64 +2414,76 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <button id="rt-cr-generate-btn" style="width:100%; padding:8px 12px; background:rgba(120,80,220,0.2); border:1px solid rgba(120,80,220,0.6); border-radius:5px; color:var(--rt-text,#eee); font-size:0.92em; font-weight:bold; cursor:pointer; letter-spacing:0.03em;">🎲 Generate Character</button>
                 </div>
 
-                <div class="rt-onboarding-divider"><span>How It Works</span></div>
-
-                <div class="rt-onboarding-prompt-backup-note" role="note" style="font-size:12px;line-height:1.4;padding:8px 10px;border-left:3px solid var(--rt-accent);background:rgba(120,80,220,0.1);border-radius:4px;">
-                    <b>NOTE:</b> Multihog D&amp;D Framework auto-applies its own system prompt. If you want to restore your old prompt, go to the extension settings: General &amp; Visuals -> Core -> Restore backup to Main.
-                    <div style="margin-top:8px;">A summarizer is <b>mandatory</b> for this extension to compress the context. I recommend <a href="https://github.com/Lodactio/Extension-Summaryception" target="_blank" rel="noopener noreferrer">Summaryception</a>, which creates a summary and auto-ghosts/hides messages. You only need to have the narrator see the last 10 messages or so verbatim; the rest can be hidden away as memory is handled by Lorebook Agent (part of Multihog) and Summaryception.</div>
-                </div>
-
-                <div class="rt-onboarding-how-it-works">
-                    <div><b style="color: var(--rt-accent);">Auto-Tracking:</b> As you roleplay, the extension intelligently parses assistant responses using natural language. It detects losses of HP, new loot, or combat triggers, running background passes to update the state.</div>
-
-                    <div><b style="color: var(--rt-accent);">Prompt Injection:</b> The State Memo and RNG Queue are injected seamlessly into your outgoing prompt. It acts as the "source of truth," assuring the narrator/GM model accurately sees HP, inventory, and mechanical outcomes. Buffs/debuffs tick down automatically based on in-story real-time passed. It JUST WORKS™!</div>
-
-                    <div><b style="color: var(--rt-accent);">Lorebook Agent 🤖:</b> Open it from the <b>Lorebook Agent</b> tab at the top of the State Tracker panel and preferably detach it from the State Tracker UI. It autonomously manages your lorebook — creating, updating, activating, deactivating, and deleting entries as your story evolves. Click <b>?</b> inside the agent panel for full documentation.</div>
-
-                    <div><b style="color: var(--rt-accent);">World Progression 🌍:</b> Simulates location-scale conditions and wider currents at regular in-world intervals. It reads complete location lore dossiers without hidden maps, rotates through the least recently covered places, and writes directional prose for the narrator and later Map Evolution passes. A World Skeleton can seed undiscovered locations and regional context. Backlog Consolidation compresses older reports. Configure these options inside World Progression in Extension Settings.</div>
-
-                    <div><b style="color: var(--rt-accent);">Map Evolution 🗺️:</b> Makes maps/locations dynamic. Dungeons and towns evolve and generate story threads autonomously in the background (or even as you're in the location). Cleared half a dungeon, left, and then came back? The opposition may have gotten reinforcements or set up ambushes. Can be configured to run more or less often in the Persistent Maps section of the settings.</div>
-                </div>
-
-                <div class="rt-onboarding-divider"><span>Need Help</span></div>
-
-                <div class="rt-onboarding-chat-tip" role="note">
-                    <div class="rt-onboarding-chat-tip-title">Need help? Try these:</div>
-                    <ol class="rt-onboarding-help-list">
-                        <li>Watch <a href="https://www.youtube.com/watch?v=82Lt9pRYFS0" target="_blank" rel="noopener noreferrer">this basic video walkthrough</a> to get started.</li>
-                        <li>Talk to the <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-chat">Adventure Companion</button> bot. It has access to a large document regarding the extension when Tutorial Mode is enabled.</li>
-                    </ol>
-                </div>
-
-                <div class="rt-onboarding-divider"><span>Setup Guide</span></div>
-
-                <div class="rt-onboarding-setup-guide">
-                    <b class="rt-onboarding-setup-title">Initial Setup:</b>
-                    <ol class="rt-onboarding-setup-list">
-                        <li><b>API must be Chat Completion</b> — SillyTavern lists the outdated Text Completion option first. If that is selected, this extension will not work. Open the left-side API dropdown and choose Chat Completion.</li>
-                        <li>Ensure <b>Function Calling</b> is enabled in your Chat Completion preset if you want Hybrid RNG tool rolls and the default Persistent Maps opener (<b>CreateAreaMap</b>). You can skip function calling: set the Map Architect opener to <b>Text command</b> under Narrator Configuration (when Persistent Maps is on), and use Pre-Seeded RNG. You <i>can</i> turn Persistent Maps off in Game Systems / Components.</li>
-                        <li>Set up your connections in the extension's connection settings. I recommend a lightweight, relatively fast and cheap model for everything but the main narrator/GM. More on that below.</li>
-                        <li>Create a narrator character card. Leave the card content empty, as the framework handles all logic via the system/Main ST prompt.
-                            <div class="rt-onboarding-gm-create">
-                                <label class="rt-onboarding-gm-label" for="rt-onboarding-gm-name">Narrator card name</label>
-                                <input id="rt-onboarding-gm-name" class="text_pole rt-onboarding-gm-name" type="text" value="Game Master" placeholder="Game Master" maxlength="120" aria-label="Narrator card name">
-                                <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-create-gm">Create narrator card</button>
+                <div class="rt-onboarding-info-drawers">
+                    <details class="rt-onboarding-info-drawer">
+                        <summary class="rt-onboarding-info-summary"><span>How It Works</span><span class="rt-onboarding-info-chevron" aria-hidden="true">&#9656;</span></summary>
+                        <div class="rt-onboarding-info-body">
+                            <div class="rt-onboarding-prompt-backup-note" role="note" style="font-size:12px;line-height:1.45;padding:8px 10px;border-left:3px solid var(--rt-accent);background:rgba(120,80,220,0.1);border-radius:4px;margin-bottom:10px;">
+                                <b>NOTE:</b> Multihog D&amp;D Framework auto-applies its own system prompt. If you want to restore your old prompt, go to the extension settings: General &amp; Visuals -> Core -> Restore backup to Main.
+                                <div style="margin-top:8px;">A summarizer is <b>mandatory</b> for this extension to compress the context. I recommend <a href="https://github.com/Lodactio/Extension-Summaryception" target="_blank" rel="noopener noreferrer">Summaryception</a>, which creates a summary and auto-ghosts/hides messages. You only need to have the narrator see the last 10 messages or so verbatim; the rest can be hidden away as memory is handled by Lorebook Agent (part of Multihog) and Summaryception.</div>
                             </div>
-                            <div class="rt-onboarding-gm-note">Multihog doesn&apos;t use a one-on-one chat format but uses a format written like a book, that seamlessly allows for multiple characters. The messages are attributed to a narrator, not a single character.</div>
-                        </li>
-                        <li>Use one of the character creation options above to roll a new character. You can either use the Character Creator option to clearly specify your character, use Other Ways to Begin for a more rough description, or use Instant Action to get started quicker.</li>
-                    </ol>
-                    <div style="margin-top: 8px;">
-                        🪙 <b>Token Optimization:</b> A summarizer that <b>hides verbatim messages</b> is essential — without it, tool-use and long chats will balloon token cost. Use something like <a href="https://github.com/Lodactio/Extension-Summaryception" target="_blank" rel="noopener noreferrer"><b>Summaryception</b></a> that auto-ghosts/hides older messages so the narrator only sees the last ~10 turns verbatim. Combined with <b>Lorebook Agent</b>, memory stays in lore and summaries instead of raw chat, which keeps the AI on track and the cost down.
-                    </div>
-                    <div style="margin-top: 12px;">
-                        🤖 <b>What Model to Use?</b><br><br>
-                        For the narrator, I'd recommend trying at least the following:<br>
-                        <ul style="margin: 4px 0 10px 20px; padding-left: 16px;"><li>MiMo 2.5 Pro</li><li>Deepseek V4 Pro and latest Flash</li><li>GPT-5.6 Luna, for its great cost-efficiency. Seems to be a decent model overall.</li></ul>
-                        <i>For the State Tracker and Lorebook Agent, I've been recommending the Gemini Flash-Lite and Flash models. However, now I'm not sure at all anymore. Deepseek V4 Flash 0731 recently came out and is very promising, and the same goes for GPT-5.6 Luna. These are seriously inexpensive models and seem to be heavy-hitters in terms of performance.</i><br><br>
-                        <i>If your model thinks too long in combat, enable</i> <b>Combat API Override</b> <i>in State Tracker settings — it auto-switches when the</i> <code>[COMBAT]</code> <i>tag is active in the tracker and switches back when combat ends.</i> <b><i>This way you can have a faster model, so combat is faster.</i></b><br><br>
-                        These are recommendations, not rules — experiment. Different models shine for different styles of play.
-                    </div>
+
+                            <div class="rt-onboarding-how-it-works">
+                                <div><b style="color: var(--rt-accent);">Auto-Tracking:</b> As you roleplay, the extension intelligently parses assistant responses using natural language. It detects losses of HP, new loot, or combat triggers, running background passes to update the state.</div>
+
+                                <div><b style="color: var(--rt-accent);">Prompt Injection:</b> The State Memo and RNG Queue are injected seamlessly into your outgoing prompt. It acts as the "source of truth," assuring the narrator/GM model accurately sees HP, inventory, and mechanical outcomes. Buffs/debuffs tick down automatically based on in-story real-time passed. It JUST WORKS™!</div>
+
+                                <div><b style="color: var(--rt-accent);">Lorebook Agent 🤖:</b> Open it from the <b>Lorebook Agent</b> tab at the top of the State Tracker panel and preferably detach it from the State Tracker UI. It autonomously manages your lorebook — creating, updating, activating, deactivating, and deleting entries as your story evolves. Click <b>?</b> inside the agent panel for full documentation.</div>
+
+                                <div><b style="color: var(--rt-accent);">World Progression 🌍:</b> Simulates location-scale conditions and wider currents at regular in-world intervals. It reads complete location lore dossiers without hidden maps, rotates through the least recently covered places, and writes directional prose for the narrator and later Map Evolution passes. A World Skeleton can seed undiscovered locations and regional context. Backlog Consolidation compresses older reports. Configure these options inside World Progression in Extension Settings.</div>
+
+                                <div><b style="color: var(--rt-accent);">Map Evolution 🗺️:</b> Makes maps/locations dynamic. Dungeons and towns evolve and generate story threads autonomously in the background (or even as you're in the location). Cleared half a dungeon, left, and then came back? The opposition may have gotten reinforcements or set up ambushes. Can be configured to run more or less often in the Persistent Maps section of the settings.</div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="rt-onboarding-info-drawer">
+                        <summary class="rt-onboarding-info-summary"><span>Need Help</span><span class="rt-onboarding-info-chevron" aria-hidden="true">&#9656;</span></summary>
+                        <div class="rt-onboarding-info-body">
+                            <div class="rt-onboarding-chat-tip" role="note">
+                                <div class="rt-onboarding-chat-tip-title">Need help? Try these:</div>
+                                <ol class="rt-onboarding-help-list">
+                                    <li>Watch <a href="https://www.youtube.com/watch?v=82Lt9pRYFS0" target="_blank" rel="noopener noreferrer">this basic video walkthrough</a> to get started.</li>
+                                    <li>Talk to the <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-chat">Adventure Companion</button> bot. It has access to a large document regarding the extension when Tutorial Mode is enabled.</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="rt-onboarding-info-drawer">
+                        <summary class="rt-onboarding-info-summary"><span>Setup Guide</span><span class="rt-onboarding-info-chevron" aria-hidden="true">&#9656;</span></summary>
+                        <div class="rt-onboarding-info-body">
+                            <div class="rt-onboarding-setup-guide">
+                                <b class="rt-onboarding-setup-title">Initial Setup:</b>
+                                <ol class="rt-onboarding-setup-list">
+                                    <li><b>API must be Chat Completion</b> — SillyTavern lists the outdated Text Completion option first. If that is selected, this extension will not work. Open the left-side API dropdown and choose Chat Completion.</li>
+                                    <li>Ensure <b>Function Calling</b> is enabled in your Chat Completion preset if you want Hybrid RNG tool rolls and the default Persistent Maps opener (<b>CreateAreaMap</b>). You can skip function calling: set the Map Architect opener to <b>Text command</b> under Narrator Configuration (when Persistent Maps is on), and use Pre-Seeded RNG. You <i>can</i> turn Persistent Maps off in Game Systems / Components.</li>
+                                    <li>Set up your connections in the extension's connection settings. I recommend a lightweight, relatively fast and cheap model for everything but the main narrator/GM. More on that below.</li>
+                                    <li>Create a narrator character card. Leave the card content empty, as the framework handles all logic via the system/Main ST prompt.
+                                        <div class="rt-onboarding-gm-create">
+                                            <label class="rt-onboarding-gm-label" for="rt-onboarding-gm-name">Narrator card name</label>
+                                            <input id="rt-onboarding-gm-name" class="text_pole rt-onboarding-gm-name" type="text" value="Game Master" placeholder="Game Master" maxlength="120" aria-label="Narrator card name">
+                                            <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-create-gm">Create narrator card</button>
+                                        </div>
+                                        <div class="rt-onboarding-gm-note">Multihog doesn&apos;t use a one-on-one chat format but uses a format written like a book, that seamlessly allows for multiple characters. The messages are attributed to a narrator, not a single character.</div>
+                                    </li>
+                                    <li>Use one of the character creation options above to roll a new character. You can either use the Character Creator option to clearly specify your character, use Other Ways to Begin for a more rough description, or use Instant Action to get started quicker.</li>
+                                </ol>
+                                <div style="margin-top: 8px;">
+                                    🪙 <b>Token Optimization:</b> A summarizer that <b>hides verbatim messages</b> is essential — without it, tool-use and long chats will balloon token cost. Use something like <a href="https://github.com/Lodactio/Extension-Summaryception" target="_blank" rel="noopener noreferrer"><b>Summaryception</b></a> that auto-ghosts/hides older messages so the narrator only sees the last ~10 turns verbatim. Combined with <b>Lorebook Agent</b>, memory stays in lore and summaries instead of raw chat, which keeps the AI on track and the cost down.
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="rt-onboarding-info-drawer">
+                        <summary class="rt-onboarding-info-summary"><span>🤖 What Model to Use?</span><span class="rt-onboarding-info-chevron" aria-hidden="true">&#9656;</span></summary>
+                        <div class="rt-onboarding-info-body">
+                            <div class="rt-onboarding-setup-guide">
+                                Use any model that performs as well as <b>Qwen 4 35B A3B</b> or better.
+                            </div>
+                        </div>
+                    </details>
                 </div>
 
                 <!-- Narrator Configuration (Salad Bar) -->
@@ -3318,15 +3351,15 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
         return steps.map(step => {
             const time = new Date(step.timestamp).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
             let icon = 'fa-brain';
-            let color = 'var(--rt-custom-text-muted)';
+            let color = 'var(--rt-terminal-thought, var(--rt-custom-text-muted))';
             let title = 'Thought';
 
             switch (step.type) {
-                case 'tool': icon = 'fa-screwdriver-wrench'; color = '#3498db'; title = 'Tool'; break;
-                case 'result': icon = 'fa-list-ul'; color = '#9b59b6'; title = 'Result'; break;
-                case 'error': icon = 'fa-circle-exclamation'; color = '#e74c3c'; title = 'Error'; break;
-                case 'finish': icon = 'fa-circle-check'; color = '#2ecc71'; title = 'Finished'; break;
-                case 'start': icon = 'fa-play'; color = '#f1c40f'; title = 'Starting'; break;
+                case 'tool': icon = 'fa-screwdriver-wrench'; color = 'var(--rt-terminal-tool, #3498db)'; title = 'Tool'; break;
+                case 'result': icon = 'fa-list-ul'; color = 'var(--rt-terminal-result, #9b59b6)'; title = 'Result'; break;
+                case 'error': icon = 'fa-circle-exclamation'; color = 'var(--rt-terminal-error, #e74c3c)'; title = 'Error'; break;
+                case 'finish': icon = 'fa-circle-check'; color = 'var(--rt-terminal-finish, #2ecc71)'; title = 'Finished'; break;
+                case 'start': icon = 'fa-play'; color = 'var(--rt-terminal-start, #f1c40f)'; title = 'Starting'; break;
             }
 
             const content = escapeHtml(step.content);
@@ -3334,13 +3367,13 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
 
             return `
             <div class="rt-terminal-step" style="margin-bottom: 8px; font-family: var(--rt-custom-font-mono, monospace); font-size: 11px;">
-                <div class="rt-terminal-header" style="display: flex; align-items: center; gap: 8px; opacity: 0.8;">
-                    <span style="font-size: 9px; opacity: 0.5;">${time}</span>
+                <div class="rt-terminal-header" style="display: flex; align-items: center; gap: 8px; opacity: var(--rt-terminal-opacity, 0.8);">
+                    <span style="font-size: 9px; color: var(--rt-terminal-thought, inherit); opacity: var(--rt-terminal-opacity, 0.5);">${time}</span>
                     <i class="fa-solid ${icon}" style="color: ${color}; width: 14px; text-align: center;"></i>
                     <b style="color: ${color}; text-transform: uppercase; letter-spacing: 0.5px;">${title}</b>
-                    ${metadata.time ? `<span style="margin-left: auto; font-size: 10px; opacity: 0.6;">Worked for ${metadata.time}s</span>` : ''}
+                    ${metadata.time ? `<span style="margin-left: auto; font-size: 10px; color: var(--rt-terminal-thought, inherit); opacity: var(--rt-terminal-opacity, 0.6);">Worked for ${metadata.time}s</span>` : ''}
                 </div>
-                <div class="rt-terminal-content" style="margin-top: 4px; padding-left: 22px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; color: var(--rt-custom-text);">
+                <div class="rt-terminal-content" style="margin-top: 4px; padding-left: 22px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; color: var(--rt-terminal-text, var(--rt-custom-text));">
                     ${content}
                 </div>
             </div>`;

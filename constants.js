@@ -40,6 +40,15 @@ Upon LEVEL UP or equipment change (equipping/removing an offhand weapon), recalc
 /** How Combat-line Melee/Ranged totals are derived (used in stock prompts). */
 export const ATTACK_TOTAL_FORMULA_HINT = `ATTACK TOTALS: Melee Total Formula: Melee Total = BAB + STR modifier + Weapon enhancement bonus. Ranged Total Formula: Ranged Total = BAB + DEX modifier + Weapon enhancement bonus. The Melee and Ranged values on the Combat line are these totals (weapon enhancement = +1/+2/+3 from the equipped weapon; 0 if mundane). Finesse: melee attacks with finesse weapons (rapier, dagger, scimitar, etc.) use DEX modifier instead of STR when the wielder benefits. ${ATTACKS_PER_ROUND_STOCK_HINT}`;
 
+const COMBAT_INITIATIVE_RULE = 'Initiative/Turn Order: Directly beneath COMBAT ROUND, list all active combatants by name and roll in descending order, using Name (20) -> Name (14). List [PARTY] members only on this line. Remove combatants when defeated or when they leave, and insert reinforcements in descending order.';
+export function resolveStockModulePrompt(key, prompt = DEFAULT_STOCK_PROMPTS[key]) {
+    if (key !== 'combat' || /^\s*(?:-\s*)?Initiative\/Turn Order\s*:/im.test(prompt)) return prompt;
+    const combatPrompt = prompt
+        .replace('Never put any [PARTY] member in [COMBAT].', 'Never create stat blocks for [PARTY] members in [COMBAT].')
+        .replace('Do not put members of [PARTY] into [COMBAT]', 'Never create stat blocks for [PARTY] members in [COMBAT].');
+    return `${combatPrompt}\n- ${COMBAT_INITIATIVE_RULE}`;
+}
+
 export const DEFAULT_STOCK_PROMPTS = {
   character: `Main character's core stats. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [CHARACTER]. Use this format:
 [CHARACTER]
@@ -130,11 +139,14 @@ The ETA must always be an explicit timestamp, e.g. "Day 1, HH:MM", or "17/10/200
 ETA [BENCH] example: Status: Benched (08:08 AM, Day 1, separated to investigate the docks and meet back at Day 1, 12:10 AM)`,
   combat: `Active enemies and temporary allied NPCs in combat. Track the current COMBAT ROUND starting from 1. Decrement buff/debuff durations by 1 each round.
 
-Group combatants under ENEMIES: and NON-PARTY ALLIES: headers, with ENEMIES first. NON-PARTY ALLIES means exactly that: allied combatants who are NOT listed in [PARTY]. Never put any [PARTY] member in [COMBAT]. Always include both headers when non-party allies are present. If there are no non-party allies, include ENEMIES: only.
+Track turn order on a single Initiative/Turn Order: line directly beneath COMBAT ROUND X, sorted strictly highest-to-lowest (descending). Include [PARTY] members by name and roll on the Initiative/Turn Order: line ONLY — never create stat blocks for [PARTY] members under ENEMIES: or NON-PARTY ALLIES:.
+
+Group combatant stat blocks under ENEMIES: and NON-PARTY ALLIES: headers, with ENEMIES first. NON-PARTY ALLIES means exactly that: allied combatants who are NOT listed in [PARTY]. Always include both headers when non-party allies are present. If there are no non-party allies, include ENEMIES: only.
 
 Output fields in this exact order for every combatant. Choose MARTIAL or CASTER Att/def + Spells rules below — never mix styles on the same combatant.
 
 COMBAT ROUND X
+Initiative/Turn Order: CombatantA (20) -> CombatantB (14) -> PartyMember (9) -> CombatantC (4)
 ENEMIES:
 Name: current/max HP
 Att/def: (see MARTIAL or CASTER)
@@ -189,6 +201,7 @@ Other: Elite Tier, Dual-Wielder
 Status: Healthy
 
 Rules:
+- Initiative/Turn Order: When combat begins, record all active combatants (including [PARTY] members) on the Initiative/Turn Order: line in strict descending order (highest roll first). Do NOT put Initiative values inside Other:. When a combatant is defeated or leaves combat, remove them from the turn order. If reinforcements join mid-fight, insert them in descending order.
 - Pre-calculate Spell Atk, Spell DC, and weapon bonuses when the enemy is first declared; use listed values directly — do not invent or re-derive mid-fight.
 - Martial: weapon Attack is the primary threat. Never output Spells:.
 - Caster: Spell Atk for spell attack rolls; Spell DC for saving-throw spells. Backup weapon Attack should be weaker than Spell Atk. Output ONE Spells: line per level (Cantrips, then Level 1, etc.) and track avail/max slots as they are spent.
@@ -202,9 +215,9 @@ Rules:
   Boss: Attack +11–15 | Spell DC 23–28
   Legendary: Attack +16–20+ | Spell DC 28–33+
 - Firearms (new combatant damage — including enemies you invent when the GM didn't supply stats): ~2–3× typical D&D/PF firearm dice for lethality. Reasonable pistol baseline: 2d8+1 (not 1d8+2); rifle/shotgun higher. Attack bonuses stay normal — only damage scales. Never convert mid-fight.
-- DEFEATED COMBATANTS: Mark defeated enemies as Status: Defeated. Do not omit them from the memo.
+- DEFEATED COMBATANTS: Mark defeated enemies as Status: Defeated and remove them from the Initiative/Turn Order: line. Do not omit their stat block from the memo.
 
-You MUST output \`[COMBAT]END_COMBAT[/COMBAT]\` when the narrative ends combat. Do not put members of [PARTY] into [COMBAT]
+You MUST output \`[COMBAT]END_COMBAT[/COMBAT]\` when the narrative ends combat. Never put [PARTY] member stat blocks in [COMBAT] (list them on the Initiative/Turn Order: line only).
 
 SPELL AND ABILITY USE: track COMBAT spell slots and ability use accurately.`,
   inventory: `Items, loot, equipment, and wealth. You MAY create this section if loot is found and it doesn't currently exist.
@@ -234,9 +247,24 @@ Other Items:
 - 🪢 [Common] Rope, 50 ft (~1 GP)
 - 💰 1,200 GP
 [/INVENTORY]`,
-  abilities: `Non-spell class features and active abilities ONLY (e.g. Lay on Hands, Action Surge). NEVER mix these with spells. Format each entry as: \`Ability Name (brief description)\`.
+  abilities: `Non-spell class features and active abilities ONLY (e.g. Lay on Hands, Action Surge). NEVER mix these with spells.
+Format each entry strictly as: \`Ability Name (brief description)\`
 
-Every ability that is use-limited must have its uses in the parentheses, for example: "Silver-Tongued Pivot (Allows the reroll of a failed social check by seamlessly shifting the narrative framing, 1/1 per rest)". At-will / passive abilities omit a uses count.`,
+USE-LIMITED ABILITIES:
+- MUST end inside the parentheses with \`; current/max per <cadence>\` (cadence: \`short rest\`, \`long rest\`, \`day\`, or \`combat\`).
+- ALWAYS include BOTH remaining and maximum uses (\`3/3\`, \`1/2\`, \`0/1\`).
+- NEVER use D&D shorthand like \`3/long rest\`, \`2/short rest\`, or \`1/day\` — omitting current uses breaks state tracking.
+- State updates: decrement \`current\` on use (\`3/3 per long rest\` → \`2/3 per long rest\`), keep depleted abilities at \`0/max\` (never remove them), and restore \`current\` to \`max\` on the matching rest/reset.
+
+AT-WILL & PASSIVE ABILITIES:
+- Omit any uses counter and do NOT append \`at will\` or \`passive\`.
+- Never mix a frequency limit with at-will (if it has a daily cap, track it as \`1/1 per day\`).
+
+Examples:
+- Death Grip (Drag a creature within 30 ft adjacent or pull 10 ft, Fort DC 13 negates; 3/3 per long rest)
+- Wraith Step (Move 30 ft through shadow without provoking opportunity attacks; 1/2 per short rest)
+- Second Wind (Recover 1d10+1 HP as a bonus action; 0/1 per short rest)
+- Dread Aura (Living creatures within 10 ft take -1 on saves vs fear)`,
   spells: `Spell slots and spells known, grouped by level. Format each line as: \`Level N (avail/max): Spell1, Spell2\`. For cantrips, use \`Cantrips: Spell1, Spell2\`. Track slot usage accurately. NEVER mix these with abilities.
 
 Example:
@@ -615,12 +643,11 @@ Realistic firearms (when writing new PC/NPC/loot/enemy gear stats — never conv
 
 Choice types available:
 - NORMAL: Plain action/speech (e.g. "Open the door")
-- NARRATIVE-DECIDED: Pick whichever format fits best based on context
 - TRAIT/ABILITY: Prefix with [Trait Name] (e.g. "[Illithid] Read his mind")
 - PREFIX: Prefix with a specific bracketed label (e.g. "[Attack] Swing the sword")
 
 EXAMPLES:
-(Style/variety references — counts may differ. STRICT GENERATION ORDER below is authoritative for how many choices you output.)
+(Style and variety references. Follow the required choice count above.)
 
 Example 1 (high-stakes scenario):
 <choices>
@@ -644,13 +671,7 @@ Example 2 (low-stakes/downtime scenario):
 <button>7. 🕖 Spend the evening drinking because why the hell not? — [5-hour timeskip]</button>
 </choices>
 
-STRICT GENERATION ORDER:
-You must generate exactly 5 choices following these exact rules:
-1. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-2. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-3. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-4. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-5. NARRATIVE-DECIDED (Choose whichever format fits the story best).
+Choose the format of each choice based on the current scene.
 </CYOA_mode>
 
 <constraints>
@@ -991,12 +1012,11 @@ Realistic firearms (when writing new PC/NPC/loot/enemy gear stats — never conv
 
 Choice types available:
 - NORMAL: Plain action/speech (e.g. "Open the door")
-- NARRATIVE-DECIDED: Pick whichever format fits best based on context
 - TRAIT/ABILITY: Prefix with [Trait Name] (e.g. "[Illithid] Read his mind")
 - PREFIX: Prefix with a specific bracketed label (e.g. "[Attack] Swing the sword")
 
 EXAMPLES:
-(Style/variety references — counts may differ. STRICT GENERATION ORDER below is authoritative for how many choices you output.)
+(Style and variety references. Follow the required choice count above.)
 
 Example 1 (high-stakes scenario):
 <choices>
@@ -1020,13 +1040,7 @@ Example 2 (low-stakes/downtime scenario):
 <button>7. 🕖 Spend the evening drinking because why the hell not? — [5-hour timeskip]</button>
 </choices>
 
-STRICT GENERATION ORDER:
-You must generate exactly 5 choices following these exact rules:
-1. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-2. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-3. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-4. NARRATIVE-DECIDED (Choose whichever format fits the story best).
-5. NARRATIVE-DECIDED (Choose whichever format fits the story best).
+Choose the format of each choice based on the current scene.
 </CYOA_mode>
 
 <constraints>
@@ -1122,6 +1136,15 @@ export const DEFAULT_CYOA_SLOTS = [
     { type: 'narrative' },
 ];
 
+export function resolveCyoaChoiceMode(config = {}) {
+    // Older campaigns only saved slots. Keep any explicit slot rules active.
+    return config.choiceMode ?? (Array.isArray(config.slots) && config.slots.some(slot => ['normal', 'trait', 'prefix', 'custom'].includes(slot?.type))
+        ? 'custom'
+        : 'narrative');
+}
+
+const CYOA_NO_DC_RULE = '- Omit DCs and AC targets from every offered choice. Keep relevant skills, traits, abilities, modifiers, and resource costs. Set any required difficulty when resolving the selected action.';
+
 /**
  * Full `<CYOA_mode>` block for user-message injection (custom text or live builder).
  * @param {object} [config] settings.cyoaConfig
@@ -1129,7 +1152,7 @@ export const DEFAULT_CYOA_SLOTS = [
  */
 export function buildCyoaModeBlock(config = {}) {
     const promptText = (config.useCustomPrompt && config.customPromptText?.trim())
-        ? config.customPromptText.trim()
+        ? [config.customPromptText.trim(), ...(config.useDcInChoices === false ? [CYOA_NO_DC_RULE] : [])].join('\n\n')
         : buildCyoaPrompt(config);
     return `<CYOA_mode>\n${promptText}\n</CYOA_mode>`;
 }
@@ -1147,10 +1170,15 @@ export function buildCyoaPrompt(config = {}) {
     const useEmojis     = config.useEmojis !== false;
     const useXmlTag     = config.useXmlTag !== false;
     const useButtonTags = config.useButtonTags !== false;
+    const useDcInChoices = config.useDcInChoices !== false;
+    const customOrder = resolveCyoaChoiceMode(config) === 'custom';
     const totalCount = slots.length;
 
     const wrapChoice = (inner) => {
         let text = String(inner);
+        if (!useDcInChoices) {
+            text = text.replace(/ (?:DC|vs AC) \d+(?=\])/g, '').replace(' (evidence lowers the DC)', '');
+        }
         if (!useEmojis) {
             // Strip emoji after the "N. " prefix when emojis are disabled.
             text = text.replace(/^(\d+\.\s*)(?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\uFE0F\u200D])+\s*/u, '$1');
@@ -1174,19 +1202,20 @@ export function buildCyoaPrompt(config = {}) {
     reqLines.push('- When a site map is attached: do not invent obstacles in choices (locked doors, traps, barricades, sealed passages, etc.) unless they already exist on that map. Offering such a check makes the obstacle real if chosen — keep choices map-real.');
     reqLines.push('- A resource must be >0 (not depleted) in TRACKER STATE 0 (Current) to be eligible for a choice.');
     reqLines.push('- Vary approaches across turns — avoid repeating the same stats, traits, abilities, or narrative actions as the previous turn.');
-    reqLines.push('- Wrap mechanical details (rolls, modifiers, DC/AC targets, resource costs, uses remaining) in square brackets, typically after an em dash, e.g. — [Persuasion (untrained, CHA +0) DC 13]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.');
+    const mechanics = useDcInChoices ? 'rolls, modifiers, DC/AC targets, resource costs, uses remaining' : 'skills, modifiers, resource costs, uses remaining';
+    const exampleCheck = useDcInChoices ? 'Persuasion (untrained, CHA +0) DC 13' : 'Persuasion (untrained, CHA +0)';
+    reqLines.push(`- Wrap mechanical details (${mechanics}) in square brackets, typically after an em dash, e.g. — [${exampleCheck}]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.`);
+    if (!useDcInChoices) reqLines.push(CYOA_NO_DC_RULE);
 
     const intro = `[END OF OUTPUT REQUIREMENT]\n${reqLines.join('\n')}`;
 
     const typeLine = `Choice types available:
 - NORMAL: Plain action/speech (e.g. "Open the door")
-- NARRATIVE-DECIDED: Pick whichever format fits best based on context
 - TRAIT/ABILITY: Prefix with [Trait Name] (e.g. "[Illithid] Read his mind")
 - PREFIX: Prefix with a specific bracketed label (e.g. "[Attack] Swing the sword")`;
 
-    // Style examples stay rich on purpose; counts may differ from STRICT GENERATION ORDER.
     const examples = `EXAMPLES:
-(Style/variety references — counts may differ. STRICT GENERATION ORDER below is authoritative for how many choices you output.)
+(Style and variety references. Follow the required choice count above.)
 
 Example 1 (high-stakes scenario):
 ${wrapBlock([
@@ -1209,6 +1238,9 @@ ${wrapBlock([
         '6. 🚪 Excuse yourself and head back to your ship',
         '7. 🕖 Spend the evening drinking because why the hell not? — [5-hour timeskip]',
     ])}`;
+
+    const prompt = `${intro}\n\n${typeLine}\n\n${examples}`;
+    if (!customOrder) return `${prompt}\n\nChoose the format of each choice based on the current scene.`;
 
     const slotLines = slots.map((slot, i) => {
         const num = i + 1;
@@ -1238,7 +1270,7 @@ ${wrapBlock([
         }
     }).join('\n');
 
-    return `${intro}\n\n${typeLine}\n\n${examples}\n\nSTRICT GENERATION ORDER:\nYou must generate exactly ${totalCount} choices following these exact rules:\n${slotLines}`;
+    return `${prompt}\n\nSTRICT GENERATION ORDER:\nYou must generate exactly ${totalCount} choices following these exact rules:\n${slotLines}`;
 }
 
 /**
@@ -1252,6 +1284,7 @@ export function refreshCyoaConfigToShipped(cyoaConfig, opts = {}) {
     const cfg = (cyoaConfig && typeof cyoaConfig === 'object') ? cyoaConfig : {};
     if (opts.resetSlots !== false) {
         cfg.slots = DEFAULT_CYOA_SLOTS.map((slot) => ({ ...slot }));
+        cfg.choiceMode = null;
     }
     cfg.useCustomPrompt = false;
     cfg.customPromptText = '';
